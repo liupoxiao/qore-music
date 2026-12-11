@@ -1,0 +1,25 @@
+appId: com.qoremusic.desktop
+productName: Qore Music
+directories:
+  buildResources: resources
+  output: release
+files:
+  - out/**/*
+  - '!node_modules/**/*'
+extraResources:
+  - from: resources/icon.ico
+    to: icon.ico
+npmRebuild: false
+nodeGypRebuild: false
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Qore Music

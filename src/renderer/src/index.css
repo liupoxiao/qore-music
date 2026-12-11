@@ -1,0 +1,160 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-app: #0b0b0f;
+  --bg-main-from: #13131b;
+  --bg-main-to: #0b0b0f;
+  --bg-sidebar: #101016;
+  --bg-titlebar: rgba(14, 14, 19, 0.9);
+  --bg-playerbar: rgba(18, 18, 24, 0.92);
+  --bg-elevated: rgba(24, 24, 34, 0.96);
+  --bg-card: rgba(255, 255, 255, 0.04);
+  --bg-card-subtle: rgba(0, 0, 0, 0.28);
+  --bg-input: rgba(255, 255, 255, 0.07);
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-pill: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.72);
+  --text-muted: rgba(255, 255, 255, 0.45);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+}
+
+html.theme-light {
+  --bg-app: #f5f5f7;
+  --bg-main-from: #ffffff;
+  --bg-main-to: #f4f4f8;
+  --bg-sidebar: #ededf2;
+  --bg-titlebar: rgba(246, 246, 249, 0.9);
+  --bg-playerbar: rgba(255, 255, 255, 0.92);
+  --bg-elevated: rgba(255, 255, 255, 0.97);
+  --bg-card: rgba(0, 0, 0, 0.03);
+  --bg-card-subtle: rgba(0, 0, 0, 0.04);
+  --bg-input: rgba(0, 0, 0, 0.055);
+  --bg-hover: rgba(0, 0, 0, 0.055);
+  --bg-pill: rgba(0, 0, 0, 0.065);
+  --border-subtle: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
+  --text-primary: #1d1d1f;
+  --text-secondary: rgba(29, 29, 31, 0.74);
+  --text-muted: rgba(29, 29, 31, 0.48);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.3);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    overflow: hidden;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease;
+  }
+
+  html.desktop-lyrics-transparent,
+  body.desktop-lyrics-transparent,
+  body.desktop-lyrics-transparent #root {
+    background-color: transparent !important;
+  }
+}
+
+/* View Transitions API: circular ripple reveal for Dark / Light theme switching */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Fallback smooth color transition when View Transitions API is unavailable */
+html.theme-transitioning,
+html.theme-transitioning * {
+  transition:
+    background-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    fill 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 0.32s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Soft vertical edge dissolve mask for Apple Music fullscreen lyrics */
+.fullscreen-lyrics-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 9%,
+    #000 89%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 9%,
+    #000 89%,
+    transparent 100%
+  );
+}
+
+/* AMLL LyricPlayer fine-tuning to match Apple Music iPadOS/macOS typography */
+.qpple-amll-lyrics {
+  --amll-lp-color: #ffffff;
+  --amll-lp-hover-bg-color: rgba(255, 255, 255, 0.08);
+  --amll-lp-font-size: clamp(24px, min(4.3vh, 2.35vw), 44px);
+  --amll-lp-line-width-aspect: 0.9;
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Microsoft YaHei UI',
+    sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+/* Prevent Chromium content-visibility:auto (40px intrinsic placeholder) from triggering
+   mid-scroll ResizeObserver height jumps when lines enter the viewport */
+.qpple-amll-lyrics [class*='lyricLine'] {
+  content-visibility: visible !important;
+}
