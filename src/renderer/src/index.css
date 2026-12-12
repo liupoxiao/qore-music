@@ -3,6 +3,33 @@
 @tailwind utilities;
 
 :root {
+  --native-inset-top: 0px;
+  --native-inset-right: 0px;
+  --native-inset-bottom: 0px;
+  --native-inset-left: 0px;
+  --native-inset-ime: 0px;
+  --qore-sat: max(
+    var(--native-inset-top),
+    var(--safe-area-inset-top, 0px),
+    env(safe-area-inset-top, 0px)
+  );
+  --qore-sar: max(
+    var(--native-inset-right),
+    var(--safe-area-inset-right, 0px),
+    env(safe-area-inset-right, 0px)
+  );
+  --qore-sab: max(
+    var(--native-inset-bottom),
+    var(--safe-area-inset-bottom, 0px),
+    env(safe-area-inset-bottom, 0px)
+  );
+  --qore-sal: max(
+    var(--native-inset-left),
+    var(--safe-area-inset-left, 0px),
+    env(safe-area-inset-left, 0px)
+  );
+  --qore-ime: var(--native-inset-ime);
+
   --bg-app: #0b0b0f;
   --bg-main-from: #13131b;
   --bg-main-to: #0b0b0f;
@@ -52,11 +79,14 @@ html.theme-light {
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     background-color: var(--bg-app);
     color: var(--text-primary);
     overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
     transition:
       background-color 0.2s ease,
       color 0.2s ease;
@@ -66,6 +96,58 @@ html.theme-light {
   body.desktop-lyrics-transparent,
   body.desktop-lyrics-transparent #root {
     background-color: transparent !important;
+  }
+}
+
+@layer utilities {
+  .safe-pt-0 {
+    padding-top: var(--qore-sat);
+  }
+  .safe-pt-2 {
+    padding-top: calc(var(--qore-sat) + 0.5rem);
+  }
+  .safe-pt-3 {
+    padding-top: calc(var(--qore-sat) + 0.75rem);
+  }
+  .safe-pt-4 {
+    padding-top: calc(var(--qore-sat) + 1rem);
+  }
+  .safe-pb-0 {
+    padding-bottom: var(--qore-sab);
+  }
+  .safe-pb-2 {
+    padding-bottom: calc(var(--qore-sab) + 0.5rem);
+  }
+  .safe-pb-3 {
+    padding-bottom: calc(var(--qore-sab) + 0.75rem);
+  }
+  .safe-pb-4 {
+    padding-bottom: calc(var(--qore-sab) + 1rem);
+  }
+  .safe-px-3 {
+    padding-left: calc(var(--qore-sal) + 0.75rem);
+    padding-right: calc(var(--qore-sar) + 0.75rem);
+  }
+  .safe-px-4 {
+    padding-left: calc(var(--qore-sal) + 1rem);
+    padding-right: calc(var(--qore-sar) + 1rem);
+  }
+  .safe-px-5 {
+    padding-left: calc(var(--qore-sal) + 1.25rem);
+    padding-right: calc(var(--qore-sar) + 1.25rem);
+  }
+  .safe-pl {
+    padding-left: var(--qore-sal);
+  }
+  .safe-pr {
+    padding-right: var(--qore-sar);
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 }
 
@@ -151,6 +233,32 @@ html.theme-transitioning * {
     sans-serif;
   font-weight: 700;
   letter-spacing: -0.015em;
+}
+
+@media (max-width: 1023px) {
+  .qpple-amll-lyrics,
+  .qpple-amll-lyrics.amll-lyric-player,
+  .qpple-amll-lyrics.amll-lyric-player.dom {
+    --amll-lp-font-size: clamp(21px, min(6.8vw, 3.8dvh), 34px);
+    --amll-lp-line-width-aspect: 0.96;
+    --amll-lp-line-padding-x: 0.15em;
+    font-size: var(--amll-lp-font-size) !important;
+    line-height: 1.24;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .qpple-amll-lyrics,
+  .qpple-amll-lyrics.amll-lyric-player,
+  .qpple-amll-lyrics.amll-lyric-player.dom {
+    --amll-lp-font-size: clamp(18px, min(5.4dvh, 3.2vw), 28px);
+    --amll-lp-line-width-aspect: 0.96;
+    --amll-lp-line-padding-x: 0.12em;
+    font-size: var(--amll-lp-font-size) !important;
+    line-height: 1.22;
+  }
 }
 
 /* Prevent Chromium content-visibility:auto (40px intrinsic placeholder) from triggering

@@ -10,10 +10,12 @@ import {
   Captions,
   Loader2,
   Sun,
-  Moon
+  Moon,
+  Smartphone
 } from 'lucide-react'
 import type { AudioQuality, PerformanceMode, ThemeMode } from '@shared/types'
 import { usePlayerStore } from '@renderer/store/player-store'
+import { useViewportLayout } from '@renderer/hooks/useViewportLayout'
 
 const QUALITY_OPTIONS: Array<{ value: AudioQuality; label: string }> = [
   { value: 'standard', label: '标准 128k' },
@@ -55,6 +57,7 @@ export const SettingsView: React.FC = () => {
   const desktopLyricsLocked = usePlayerStore((s) => s.desktopLyricsLocked)
   const toggleDesktopLyrics = usePlayerStore((s) => s.toggleDesktopLyrics)
   const setDesktopLyricsLocked = usePlayerStore((s) => s.setDesktopLyricsLocked)
+  const viewport = useViewportLayout()
 
   const [urlInput, setUrlInput] = useState('')
   const [codeInput, setCodeInput] = useState('')
@@ -88,17 +91,19 @@ export const SettingsView: React.FC = () => {
   }
 
   return (
-    <div className="max-w-4xl space-y-6 pb-10">
+    <div className="max-w-4xl space-y-5 sm:space-y-6 pb-8">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">扩展音源与系统设置</h1>
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">扩展音源与系统设置</h1>
         <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-          管理外观深浅色主题、自定义兜底音源插件、高刷流光性能档位与 Windows 原生集成
+          {viewport.isDesktopElectron
+            ? '管理外观深浅色主题、自定义兜底音源插件、高刷流光性能档位与 Windows 原生集成'
+            : '管理外观深浅色主题、自定义兜底音源插件、流光性能档位与全机型安全区适配'}
         </p>
       </div>
 
       {/* Appearance Theme Switcher */}
       <section
-        className="rounded-2xl border p-6 space-y-4"
+        className="rounded-2xl border p-4 sm:p-6 space-y-4"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)'
@@ -148,16 +153,16 @@ export const SettingsView: React.FC = () => {
 
       {/* Pluggable Fallback Audio Source Plugins */}
       <section
-        className="rounded-2xl border p-6 space-y-5"
+        className="rounded-2xl border p-4 sm:p-6 space-y-5"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)'
         }}
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
+          <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
-              <Plug className="w-4 h-4 text-[#fa2d48]" />
+              <Plug className="w-4 h-4 text-[#fa2d48] shrink-0" />
               <h2 className="text-sm font-semibold">
                 自定义扩展音源（无版权 / 试听曲目自动兜底）
               </h2>
@@ -176,15 +181,15 @@ export const SettingsView: React.FC = () => {
 
           <button
             onClick={() => void importPluginFromFile()}
-            className="px-4 py-2 rounded-xl bg-[#fa2d48] hover:bg-[#ff3b58] text-xs font-semibold text-white transition-colors flex items-center gap-1.5 shrink-0 shadow-md"
+            className="px-4 py-2 rounded-xl bg-[#fa2d48] hover:bg-[#ff3b58] text-xs font-semibold text-white transition-colors flex items-center justify-center gap-1.5 shrink-0 shadow-md self-start"
           >
             <FolderOpen className="w-3.5 h-3.5" />
             <span>导入本地 .js 脚本</span>
           </button>
         </div>
 
-        <form onSubmit={handleImportUrl} className="flex items-center gap-2">
-          <div className="relative flex-1">
+        <form onSubmit={handleImportUrl} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <Link2
               className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2"
               style={{ color: 'var(--text-muted)' }}
@@ -202,29 +207,31 @@ export const SettingsView: React.FC = () => {
               }}
             />
           </div>
-          <button
-            type="submit"
-            disabled={isImporting || !urlInput.trim()}
-            className="h-9 px-4 rounded-xl disabled:opacity-40 text-xs font-medium transition-opacity hover:opacity-85 flex items-center gap-1.5"
-            style={{
-              backgroundColor: 'var(--bg-pill)',
-              color: 'var(--text-primary)'
-            }}
-          >
-            {isImporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'URL 导入'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCodeEditor((v) => !v)}
-            className="h-9 px-3 rounded-xl text-xs transition-opacity hover:opacity-85 flex items-center gap-1.5"
-            style={{
-              backgroundColor: 'var(--bg-pill)',
-              color: 'var(--text-secondary)'
-            }}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>粘贴代码</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="submit"
+              disabled={isImporting || !urlInput.trim()}
+              className="flex-1 sm:flex-none h-9 px-4 rounded-xl disabled:opacity-40 text-xs font-medium transition-opacity hover:opacity-85 flex items-center justify-center gap-1.5"
+              style={{
+                backgroundColor: 'var(--bg-pill)',
+                color: 'var(--text-primary)'
+              }}
+            >
+              {isImporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'URL 导入'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCodeEditor((v) => !v)}
+              className="flex-1 sm:flex-none h-9 px-3 rounded-xl text-xs transition-opacity hover:opacity-85 flex items-center justify-center gap-1.5"
+              style={{
+                backgroundColor: 'var(--bg-pill)',
+                color: 'var(--text-secondary)'
+              }}
+            >
+              <Code2 className="w-3.5 h-3.5" />
+              <span>粘贴代码</span>
+            </button>
+          </div>
         </form>
 
         {showCodeEditor && (
@@ -337,7 +344,7 @@ export const SettingsView: React.FC = () => {
 
       {/* Audio Quality & Fluid Graphics Performance */}
       <section
-        className="rounded-2xl border p-6 space-y-5"
+        className="rounded-2xl border p-4 sm:p-6 space-y-5"
         style={{
           backgroundColor: 'var(--bg-card)',
           borderColor: 'var(--border-subtle)'
@@ -423,100 +430,142 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Windows Desktop Lyrics & Native Shortcuts */}
-      <section
-        className="rounded-2xl border p-6 space-y-4"
-        style={{
-          backgroundColor: 'var(--bg-card)',
-          borderColor: 'var(--border-subtle)'
-        }}
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Captions className="w-4 h-4 text-sky-500" />
-            <h2 className="text-sm font-semibold">悬浮桌面歌词与 Windows 集成</h2>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => void toggleDesktopLyrics()}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                desktopLyricsOpen
-                  ? 'bg-[#fa2d48] text-white'
-                  : 'hover:opacity-85'
-              }`}
-              style={
-                !desktopLyricsOpen
-                  ? {
-                      backgroundColor: 'var(--bg-pill)',
-                      color: 'var(--text-primary)'
-                    }
-                  : undefined
-              }
-            >
-              {desktopLyricsOpen ? '关闭桌面歌词' : '开启桌面歌词'}
-            </button>
-
-            {desktopLyricsOpen && (
-              <button
-                onClick={() => void setDesktopLyricsLocked(!desktopLyricsLocked)}
-                className="px-3 py-1.5 rounded-xl text-xs font-medium transition-opacity hover:opacity-85"
-                style={{
-                  backgroundColor: 'var(--bg-pill)',
-                  color: 'var(--text-primary)'
-                }}
-              >
-                {desktopLyricsLocked ? '解锁位置' : '锁定鼠标穿透'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div
-          className="rounded-xl border p-4 space-y-2 text-xs"
+      {/* Platform Integration Info */}
+      {viewport.isDesktopElectron ? (
+        <section
+          className="rounded-2xl border p-4 sm:p-6 space-y-4"
           style={{
-            backgroundColor: 'var(--bg-card-subtle)',
-            borderColor: 'var(--border-subtle)',
-            color: 'var(--text-secondary)'
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--border-subtle)'
           }}
         >
-          <div
-            className="flex items-center gap-1.5 font-semibold mb-1"
-            style={{ color: 'var(--text-primary)' }}
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-            <span>已启用 Windows 原生控制与全局热键：</span>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <Captions className="w-4 h-4 text-sky-500" />
+              <h2 className="text-sm font-semibold">悬浮桌面歌词与 Windows 集成</h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => void toggleDesktopLyrics()}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                  desktopLyricsOpen
+                    ? 'bg-[#fa2d48] text-white'
+                    : 'hover:opacity-85'
+                }`}
+                style={
+                  !desktopLyricsOpen
+                    ? {
+                        backgroundColor: 'var(--bg-pill)',
+                        color: 'var(--text-primary)'
+                      }
+                    : undefined
+                }
+              >
+                {desktopLyricsOpen ? '关闭桌面歌词' : '开启桌面歌词'}
+              </button>
+
+              {desktopLyricsOpen && (
+                <button
+                  onClick={() => void setDesktopLyricsLocked(!desktopLyricsLocked)}
+                  className="px-3 py-1.5 rounded-xl text-xs font-medium transition-opacity hover:opacity-85"
+                  style={{
+                    backgroundColor: 'var(--bg-pill)',
+                    color: 'var(--text-primary)'
+                  }}
+                >
+                  {desktopLyricsLocked ? '解锁位置' : '锁定鼠标穿透'}
+                </button>
+              )}
+            </div>
           </div>
-          <p>• 系统媒体中心（SMTC）：支持键盘多媒体键、蓝牙耳机切歌、Windows 音量浮窗与任务栏缩略图控制按钮</p>
-          <p>
-            • 全局播放 / 暂停：
-            <kbd
-              className="px-1.5 py-0.5 rounded font-mono ml-1"
-              style={{ backgroundColor: 'var(--bg-pill)', color: 'var(--text-primary)' }}
+
+          <div
+            className="rounded-xl border p-4 space-y-2 text-xs"
+            style={{
+              backgroundColor: 'var(--bg-card-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)'
+            }}
+          >
+            <div
+              className="flex items-center gap-1.5 font-semibold mb-1"
+              style={{ color: 'var(--text-primary)' }}
             >
-              Ctrl + Alt + Space
-            </kbd>
-          </p>
-          <p>
-            • 全局上一首 / 下一首：
-            <kbd
-              className="px-1.5 py-0.5 rounded font-mono ml-1"
-              style={{ backgroundColor: 'var(--bg-pill)', color: 'var(--text-primary)' }}
-            >
-              Ctrl + Alt + ← / →
-            </kbd>
-          </p>
-          <p>
-            • 全局开关桌面悬浮歌词：
-            <kbd
-              className="px-1.5 py-0.5 rounded font-mono ml-1"
-              style={{ backgroundColor: 'var(--bg-pill)', color: 'var(--text-primary)' }}
-            >
-              Ctrl + Alt + L
-            </kbd>
-          </p>
-        </div>
-      </section>
+              <Keyboard className="w-3.5 h-3.5" />
+              <span>已启用 Windows 原生控制与全局热键：</span>
+            </div>
+            <p>• 系统媒体中心（SMTC）：支持键盘多媒体键、蓝牙耳机切歌、Windows 音量浮窗与任务栏缩略图控制按钮</p>
+            <p>
+              • 全局播放 / 暂停：
+              <kbd
+                className="px-1.5 py-0.5 rounded font-mono ml-1"
+                style={{ backgroundColor: 'var(--bg-pill)', color: 'var(--text-primary)' }}
+              >
+                Ctrl + Alt + Space
+              </kbd>
+            </p>
+            <p>
+              • 全局上一首 / 下一首：
+              <kbd
+                className="px-1.5 py-0.5 rounded font-mono ml-1"
+                style={{ backgroundColor: 'var(--bg-pill)', color: 'var(--text-primary)' }}
+              >
+                Ctrl + Alt + ← / →
+              </kbd>
+            </p>
+            <p>
+              • 全局开关桌面悬浮歌词：
+              <kbd
+                className="px-1.5 py-0.5 rounded font-mono ml-1"
+                style={{ backgroundColor: 'var(--bg-pill)', color: 'var(--text-primary)' }}
+              >
+                Ctrl + Alt + L
+              </kbd>
+            </p>
+          </div>
+        </section>
+      ) : (
+        <section
+          className="rounded-2xl border p-4 sm:p-6 space-y-4"
+          style={{
+            backgroundColor: 'var(--bg-card)',
+            borderColor: 'var(--border-subtle)'
+          }}
+        >
+          <div className="flex items-center gap-2">
+            <Smartphone className="w-4 h-4 text-emerald-500" />
+            <h2 className="text-sm font-semibold">安卓全机型适配与后台播放状态</h2>
+          </div>
+
+          <div
+            className="rounded-xl border p-4 space-y-2 text-xs"
+            style={{
+              backgroundColor: 'var(--bg-card-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)'
+            }}
+          >
+            <p>
+              • 当前视口形态：
+              <strong className="ml-1" style={{ color: 'var(--text-primary)' }}>
+                {viewport.sizeClass.toUpperCase()} ({viewport.width} × {viewport.height} dp
+                {viewport.isLandscapeShort ? ' · 横屏紧凑' : ''})
+              </strong>
+            </p>
+            <p>
+              • 系统安全区避让（Top / Right / Bottom / Left）：
+              <span className="font-mono ml-1" style={{ color: 'var(--text-primary)' }}>
+                {viewport.insets.top} / {viewport.insets.right} / {viewport.insets.bottom} /{' '}
+                {viewport.insets.left} dp
+              </span>
+            </p>
+            <p>
+              • 后台媒体服务：已集成 Android Foreground Service + MediaSession，支持熄屏保活、通知栏封面/进度与蓝牙耳机切歌。
+            </p>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

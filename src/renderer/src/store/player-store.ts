@@ -15,6 +15,7 @@ import type {
 import { audioEngine } from '@renderer/engine/audio-engine'
 import { DEMO_LYRICS, DEMO_TRACK } from '@renderer/data/demo-track'
 import { buildShuffleOrder } from '@core/player/shuffle'
+import { syncSystemBarAppearance } from '@mobile/capacitor-bridge'
 
 export type NavTab =
   | 'discover'
@@ -64,6 +65,7 @@ function applyDocumentTheme(mode: ThemeMode): void {
   if (typeof document === 'undefined') return
   document.documentElement.classList.toggle('theme-light', mode === 'light')
   document.documentElement.classList.toggle('dark', mode === 'dark')
+  void syncSystemBarAppearance(mode === 'light')
 }
 
 function transitionDocumentTheme(
@@ -149,6 +151,7 @@ function saveRecentToLocal(tracks: Track[]): void {
 
 interface PlayerState {
   activeTab: NavTab
+  previousTab: NavTab
   currentTrack: Track | null
   queue: Track[]
   shuffleOrder: string[]
@@ -265,6 +268,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
   return {
     activeTab: 'discover',
+    previousTab: 'discover',
     currentTrack: null,
     queue: [],
     shuffleOrder: [],
@@ -329,7 +333,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
 
-    setActiveTab: (tab: NavTab) => set({ activeTab: tab }),
+    setActiveTab: (tab: NavTab) =>
+      set((s) => ({
+        activeTab: tab,
+        previousTab: s.activeTab !== 'playlist' ? s.activeTab : s.previousTab
+      })),
 
     showToast: (msg: string) => {
       set({ toast: msg })
@@ -370,7 +378,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     openPlaylist: async (summary: PlaylistSummary) => {
       if (!window.qppleAPI) return
-      set({
+      set((s) => ({
+        previousTab: s.activeTab !== 'playlist' ? s.activeTab : s.previousTab,
         activeTab: 'playlist',
         isLoadingPlaylist: true,
         activePlaylist: {
@@ -380,7 +389,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           tracks: [],
           kind: summary.kind
         }
-      })
+      }))
       try {
         const detail = await window.qppleAPI.qqmusic.getPlaylistDetail(
           summary.id,
@@ -840,7 +849,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       get().showToast('已移除扩展音源')
     },
 
-    setFullscreenLyrics: (open: boolean) => set({ isFullscreenLyrics: open }),
+    setFullscreenLyrics: (open: boolean) => {
+      set({ isFullscreenLyrics: open })
+      if (open) {
+        void syncSystemBarAppearance(false)
+      } else {
+        void syncSystemBarAppearance(get().themeMode === 'light')
+      }
+    },
     toggleTranslation: () =>
       set((s) => {
         const next = !s.showTranslation
@@ -893,6 +909,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           get().showToast(`登录成功：${get().account.nickname || 'QQ 音乐用户'}`)
           return true
         }
+        return false
+      } catch (err) {
+        get().showToast(
+          err instanceof Error ? err.message : '登录窗无法打开，请尝试手动粘贴 Cookie'
+        )
         return false
       } finally {
         set({ isLoggingIn: false })

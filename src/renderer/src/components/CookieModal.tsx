@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { X, QrCode, KeyRound, Trash2, ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
 import { usePlayerStore } from '@renderer/store/player-store'
+import { isAndroidNative } from '@mobile/platform-env'
 
 interface CookieModalProps {
   open: boolean
@@ -18,6 +19,7 @@ export const CookieModal: React.FC<CookieModalProps> = ({ open, onClose }) => {
   const clearCookie = usePlayerStore((s) => s.clearCookie)
 
   const isLight = themeMode === 'light'
+  const isAndroid = isAndroidNative()
 
   if (!open) return null
 
@@ -36,9 +38,9 @@ export const CookieModal: React.FC<CookieModalProps> = ({ open, onClose }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-md p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-md safe-px-4 safe-pt-3 safe-pb-3">
       <div
-        className="w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden transition-colors"
+        className="w-full max-w-lg max-h-[calc(100dvh-var(--qore-sat)-var(--qore-sab)-24px)] rounded-2xl border shadow-2xl overflow-y-auto transition-colors"
         style={{
           backgroundColor: 'var(--bg-elevated)',
           borderColor: 'var(--border-strong)',
@@ -46,8 +48,11 @@ export const CookieModal: React.FC<CookieModalProps> = ({ open, onClose }) => {
         }}
       >
         <div
-          className="flex items-center justify-between px-6 py-4 border-b"
-          style={{ borderColor: 'var(--border-subtle)' }}
+          className="sticky top-0 z-10 flex items-center justify-between px-5 py-3.5 border-b backdrop-blur-xl"
+          style={{
+            backgroundColor: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)'
+          }}
         >
           <div className="flex items-center gap-2.5">
             <QrCode className="w-4 h-4 text-[#fa2d48]" />
@@ -65,7 +70,7 @@ export const CookieModal: React.FC<CookieModalProps> = ({ open, onClose }) => {
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-5">
           {account.loggedIn && (
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
               <div className="flex items-center gap-3">
@@ -117,9 +122,21 @@ export const CookieModal: React.FC<CookieModalProps> = ({ open, onClose }) => {
               className="text-xs leading-relaxed"
               style={{ color: 'var(--text-secondary)' }}
             >
-              点击下方按钮将弹出官方登录窗口，支持{' '}
-              <strong style={{ color: 'var(--text-primary)' }}>手机 QQ 或微信扫码</strong>
-              。扫码成功后窗口会自动关闭并同步你的「我喜欢」与歌单。
+              {isAndroid ? (
+                <>
+                  点击下方按钮将打开{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    内置 QQ 音乐授权登录页
+                  </strong>
+                  ，支持手机 QQ 一键授权或扫码登录，成功后会自动捕获凭证并同步「我喜欢」与歌单。
+                </>
+              ) : (
+                <>
+                  点击下方按钮将弹出官方登录窗口，支持{' '}
+                  <strong style={{ color: 'var(--text-primary)' }}>手机 QQ 或微信扫码</strong>
+                  。扫码成功后窗口会自动关闭并同步你的「我喜欢」与歌单。
+                </>
+              )}
             </div>
             <button
               onClick={handleQrLogin}
@@ -129,12 +146,14 @@ export const CookieModal: React.FC<CookieModalProps> = ({ open, onClose }) => {
               {isLoggingIn ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>等待扫码完成...</span>
+                  <span>等待登录授权完成...</span>
                 </>
               ) : (
                 <>
                   <QrCode className="w-4 h-4" />
-                  <span>一键扫码登录 QQ 音乐（推荐）</span>
+                  <span>
+                    {isAndroid ? '打开内置 QQ 音乐登录页（推荐）' : '一键扫码登录 QQ 音乐（推荐）'}
+                  </span>
                 </>
               )}
             </button>

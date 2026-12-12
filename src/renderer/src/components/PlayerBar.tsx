@@ -61,7 +61,15 @@ const PlayerBarScrubber: React.FC<{ isLight: boolean }> = ({ isLight }) => {
   )
 }
 
-export const PlayerBar: React.FC = () => {
+interface PlayerBarProps {
+  compactWidth?: boolean
+  showDesktopLyrics?: boolean
+}
+
+export const PlayerBar: React.FC<PlayerBarProps> = ({
+  compactWidth = false,
+  showDesktopLyrics = true
+}) => {
   const currentTrack = usePlayerStore((s) => s.currentTrack)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const volume = usePlayerStore((s) => s.volume)
@@ -85,14 +93,14 @@ export const PlayerBar: React.FC = () => {
 
   return (
     <footer
-      className="h-[78px] w-full px-6 backdrop-blur-2xl border-t flex items-center justify-between gap-6 shrink-0 z-20 transition-colors"
+      className="min-h-[78px] w-full safe-px-4 safe-pb-0 backdrop-blur-2xl border-t flex items-center justify-between gap-3 lg:gap-6 shrink-0 z-20 transition-colors"
       style={{
         backgroundColor: 'var(--bg-playerbar)',
         borderColor: 'var(--border-subtle)'
       }}
     >
       {/* Track Info */}
-      <div className="flex items-center gap-3.5 w-[280px] min-w-0">
+      <div className="flex items-center gap-3 basis-[28%] max-w-[280px] min-w-[160px] py-2">
         <button
           onClick={() => currentTrack && setFullscreenLyrics(true)}
           disabled={!currentTrack}
@@ -211,37 +219,41 @@ export const PlayerBar: React.FC = () => {
       </div>
 
       {/* Volume + Desktop Lyrics + Queue + Fullscreen Lyrics */}
-      <div className="flex items-center justify-end gap-2 w-[290px]">
-        <div className="flex items-center gap-2 w-24">
-          <Volume2
-            className="w-4 h-4 shrink-0"
-            style={{ color: 'var(--text-muted)' }}
-          />
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={volume}
-            onChange={(e) => setVolume(parseFloat(e.target.value))}
-            className={`w-full h-1 rounded-lg cursor-pointer ${
-              isLight ? 'accent-[#1d1d1f] bg-black/15' : 'accent-white bg-white/20'
-            }`}
-          />
-        </div>
+      <div className="flex items-center justify-end gap-1.5 lg:gap-2 basis-[28%] max-w-[290px] min-w-0">
+        {!compactWidth && (
+          <div className="hidden lg:flex items-center gap-2 w-24">
+            <Volume2
+              className="w-4 h-4 shrink-0"
+              style={{ color: 'var(--text-muted)' }}
+            />
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={volume}
+              onChange={(e) => setVolume(parseFloat(e.target.value))}
+              className={`w-full h-1 rounded-lg cursor-pointer ${
+                isLight ? 'accent-[#1d1d1f] bg-black/15' : 'accent-white bg-white/20'
+              }`}
+            />
+          </div>
+        )}
 
-        <button
-          onClick={() => void toggleDesktopLyrics()}
-          className={`p-2 rounded-lg transition-colors ${
-            desktopLyricsOpen
-              ? 'bg-[#fa2d48]/15 text-[#fa2d48]'
-              : 'hover:bg-black/5 dark:hover:bg-white/10'
-          }`}
-          style={!desktopLyricsOpen ? { color: 'var(--text-secondary)' } : undefined}
-          title="悬浮桌面歌词 (Ctrl+Alt+L)"
-        >
-          <Captions className="w-4 h-4" />
-        </button>
+        {showDesktopLyrics && (
+          <button
+            onClick={() => void toggleDesktopLyrics()}
+            className={`p-2 rounded-lg transition-colors ${
+              desktopLyricsOpen
+                ? 'bg-[#fa2d48]/15 text-[#fa2d48]'
+                : 'hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+            style={!desktopLyricsOpen ? { color: 'var(--text-secondary)' } : undefined}
+            title="悬浮桌面歌词 (Ctrl+Alt+L)"
+          >
+            <Captions className="w-4 h-4" />
+          </button>
+        )}
 
         <button
           onClick={() => setQueueOpen(!isQueueOpen)}
@@ -270,13 +282,13 @@ export const PlayerBar: React.FC = () => {
         <button
           onClick={() => currentTrack && setFullscreenLyrics(true)}
           disabled={!currentTrack}
-          className="px-3 py-1.5 rounded-lg disabled:opacity-35 text-xs font-semibold transition-opacity hover:opacity-85"
+          className="px-2.5 lg:px-3 py-1.5 rounded-lg disabled:opacity-35 text-xs font-semibold transition-opacity hover:opacity-85 shrink-0"
           style={{
             backgroundColor: 'var(--bg-pill)',
             color: 'var(--text-primary)'
           }}
         >
-          沉浸歌词
+          {compactWidth ? '歌词' : '沉浸歌词'}
         </button>
       </div>
     </footer>

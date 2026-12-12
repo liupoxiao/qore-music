@@ -63,7 +63,7 @@ export const QualitySelector: React.FC<QualitySelectorProps> = ({
 
   useEffect(() => {
     if (!open) return
-    const onPointerDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
@@ -74,10 +74,10 @@ export const QualitySelector: React.FC<QualitySelectorProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false)
     }
-    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKeyDown)
     return () => {
-      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [open])
@@ -119,7 +119,7 @@ export const QualitySelector: React.FC<QualitySelectorProps> = ({
 
       {open && (
         <div
-          className={`absolute z-50 w-60 rounded-2xl backdrop-blur-2xl border shadow-2xl p-1.5 space-y-0.5 ${
+          className={`absolute z-50 w-60 max-w-[calc(100vw-24px)] rounded-2xl backdrop-blur-2xl border shadow-2xl p-1.5 space-y-0.5 ${
             placement === 'top'
               ? 'bottom-full mb-2.5 left-1/2 -translate-x-1/2'
               : 'top-full mt-2 right-0'

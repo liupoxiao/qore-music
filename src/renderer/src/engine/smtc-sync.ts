@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
 import { usePlayerStore } from '@renderer/store/player-store'
 import { audioEngine } from '@renderer/engine/audio-engine'
+import { MediaPlayback } from '@mobile/native-plugins'
+import { isAndroidNative } from '@mobile/platform-env'
 
 /**
  * Bridges player state to:
@@ -55,54 +57,96 @@ export function useWindowsSystemBridge(): void {
       })
     })
 
+    const onNativeSeek = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ positionMs?: number }>).detail
+      if (typeof detail?.positionMs === 'number') {
+        usePlayerStore.getState().seek(Math.round(detail.positionMs))
+      }
+    }
+    window.addEventListener('qore:native-seek', onNativeSeek)
+
     return () => {
       offCmd?.()
       offDesktopState?.()
+      window.removeEventListener('qore:native-seek', onNativeSeek)
     }
   }, [])
 
-  // 2. Sync SMTC Track Metadata
+  // 2. Sync SMTC & Android Foreground MediaSession Metadata
   useEffect(() => {
-    if (!('mediaSession' in navigator)) return
-    if (!currentTrack) {
-      navigator.mediaSession.metadata = null
-      return
+    if ('mediaSession' in navigator) {
+      if (!currentTrack) {
+        navigator.mediaSession.metadata = null
+      } else {
+        const artwork =
+          currentTrack.album.coverUrl && currentTrack.album.coverUrl.startsWith('http')
+            ? [{ src: currentTrack.album.coverUrl, sizes: '800x800', type: 'image/jpeg' }]
+            : []
+
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: currentTrack.name,
+          artist: currentTrack.artists.join(' / '),
+          album: currentTrack.album.name || 'Qore Music',
+          artwork
+        })
+      }
     }
-    const artwork =
-      currentTrack.album.coverUrl && currentTrack.album.coverUrl.startsWith('http')
-        ? [{ src: currentTrack.album.coverUrl, sizes: '800x800', type: 'image/jpeg' }]
-        : []
 
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: currentTrack.name,
-      artist: currentTrack.artists.join(' / '),
-      album: currentTrack.album.name || 'Qore Music',
-      artwork
-    })
-  }, [currentTrack])
+    if (isAndroidNative()) {
+      if (!currentTrack) {
+        void MediaPlayback.stop().catch(() => {})
+      } else {
+        void MediaPlayback.updateMetadata({
+          title: currentTrack.name,
+          artist: currentTrack.artists.join(' / '),
+          album: currentTrack.album.name || 'Qore Music',
+          coverUrl: currentTrack.album.coverUrl || '',
+          durationMs: currentTrack.durationMs || durationMs || 0
+        }).catch(() => {})
+      }
+    }
+  }, [currentTrack, durationMs])
 
-  // 3. Sync Playback State to SMTC & Windows Taskbar Buttons
+  // 3. Sync Playback State to SMTC, Windows Taskbar & Android Notification
   useEffect(() => {
     if ('mediaSession' in navigator) {
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused'
     }
     window.qppleAPI?.system.updatePlaybackState(isPlaying)
-  }, [isPlaying])
+    if (isAndroidNative() && currentTrack) {
+      void MediaPlayback.updatePlaybackState({
+        isPlaying,
+        positionMs: Math.round(audioEngine.getPreciseTimeMs()),
+        durationMs: durationMs || currentTrack.durationMs || 0
+      }).catch(() => {})
+    }
+  }, [isPlaying, currentTrack, durationMs])
 
-  // 4. Low-overhead 1Hz SMTC Position Update
+  // 4. Low-overhead 1Hz Position Update
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !isPlaying || durationMs <= 0) return
+    const hasMedia = 'mediaSession' in navigator
+    if ((!hasMedia && !isAndroidNative()) || !isPlaying || durationMs <= 0) return
     const updatePos = () => {
+      const posMs = Math.max(0, audioEngine.getPreciseTimeMs())
       const durSec = durationMs / 1000
-      const posSec = Math.min(durSec, Math.max(0, audioEngine.getPreciseTimeMs() / 1000))
-      try {
-        navigator.mediaSession.setPositionState({
-          duration: durSec,
-          playbackRate: 1,
-          position: posSec
-        })
-      } catch {
-        // Ignore transient invalid position state
+      const posSec = Math.min(durSec, posMs / 1000)
+      if (hasMedia) {
+        try {
+          navigator.mediaSession.setPositionState({
+            duration: durSec,
+            playbackRate: 1,
+            position: posSec
+          })
+        } catch {
+          // Ignore transient invalid position state
+        }
+      }
+      if (isAndroidNative()) {
+        void MediaPlayback.updatePlaybackState({
+          isPlaying: true,
+          positionMs: Math.round(posMs),
+          durationMs
+        }).catch(() => {})
       }
     }
     updatePos()

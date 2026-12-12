@@ -13,9 +13,13 @@ import { usePlayerStore } from '@renderer/store/player-store'
 
 interface TitleBarProps {
   onOpenCookieModal: () => void
+  showWindowControls?: boolean
 }
 
-export const TitleBar: React.FC<TitleBarProps> = ({ onOpenCookieModal }) => {
+export const TitleBar: React.FC<TitleBarProps> = ({
+  onOpenCookieModal,
+  showWindowControls = true
+}) => {
   const account = usePlayerStore((s) => s.account)
   const themeMode = usePlayerStore((s) => s.themeMode)
   const toggleThemeMode = usePlayerStore((s) => s.toggleThemeMode)
@@ -24,12 +28,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({ onOpenCookieModal }) => {
 
   return (
     <header
-      className="app-drag h-11 w-full flex items-center justify-between px-4 backdrop-blur-xl border-b shrink-0 z-30 transition-colors"
+      className="app-drag w-full backdrop-blur-xl border-b shrink-0 z-30 transition-colors safe-pt-0"
       style={{
         backgroundColor: 'var(--bg-titlebar)',
         borderColor: 'var(--border-subtle)'
       }}
     >
+      <div className="h-11 w-full flex items-center justify-between safe-px-4 gap-2">
       <div className="flex items-center gap-2.5">
         <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-[#fa2d48] via-[#ec4899] to-[#7c3aed] flex items-center justify-center shadow-md shadow-pink-500/20">
           <Disc3 className="w-3.5 h-3.5 text-white" />
@@ -110,42 +115,47 @@ export const TitleBar: React.FC<TitleBarProps> = ({ onOpenCookieModal }) => {
           </span>
         </button>
 
-        <button
-          onClick={() => void toggleMiniMode(true)}
-          aria-label="迷你悬浮窗"
-          title="切换迷你悬浮窗模式"
-          className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <PictureInPicture2 className="w-3.5 h-3.5" />
-        </button>
+        {showWindowControls && (
+          <>
+            <button
+              onClick={() => void toggleMiniMode(true)}
+              aria-label="迷你悬浮窗"
+              title="切换迷你悬浮窗模式"
+              className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <PictureInPicture2 className="w-3.5 h-3.5" />
+            </button>
 
-        <button
-          onClick={() => window.qppleAPI?.window.minimize()}
-          aria-label="最小化"
-          className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <Minus className="w-3.5 h-3.5" />
-        </button>
+            <button
+              onClick={() => window.qppleAPI?.window.minimize()}
+              aria-label="最小化"
+              className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
 
-        <button
-          onClick={() => window.qppleAPI?.window.maximize()}
-          aria-label="最大化"
-          className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <Square className="w-3 h-3" />
-        </button>
+            <button
+              onClick={() => window.qppleAPI?.window.maximize()}
+              aria-label="最大化"
+              className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <Square className="w-3 h-3" />
+            </button>
 
-        <button
-          onClick={() => window.qppleAPI?.window.close()}
-          aria-label="关闭"
-          className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:!text-white hover:bg-[#fa2d48]"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+            <button
+              onClick={() => window.qppleAPI?.window.close()}
+              aria-label="关闭"
+              className="w-8 h-7 rounded-md flex items-center justify-center transition-colors hover:!text-white hover:bg-[#fa2d48]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
+      </div>
       </div>
     </header>
   )

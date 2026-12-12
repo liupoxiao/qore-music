@@ -35,7 +35,8 @@ export default defineConfig({
       alias: {
         '@renderer': resolve('src/renderer/src'),
         '@core': resolve('src/core'),
-        '@shared': resolve('src/shared')
+        '@shared': resolve('src/shared'),
+        '@mobile': resolve('src/mobile')
       }
     },
     plugins: [react()]

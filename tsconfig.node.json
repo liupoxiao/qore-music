@@ -23,5 +23,9 @@
     "src/core/**/*",
     "src/shared/**/*",
     "tests/**/*"
+  ],
+  "exclude": [
+    "tests/browser-plugin-sandbox.test.ts",
+    "tests/viewport-layout.test.ts"
   ]
 }
