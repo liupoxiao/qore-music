@@ -240,8 +240,10 @@ export function installMobileBridgeIfNeeded(): void {
     }).catch(() => {})
 
     void MediaPlayback.addListener('mediaAction', ({ action, positionMs }) => {
-      if (action === 'play' || action === 'pause') {
-        emitMediaCommand('toggle-play')
+      if (action === 'play') {
+        emitMediaCommand('play')
+      } else if (action === 'pause') {
+        emitMediaCommand('pause')
       } else if (action === 'prev') {
         emitMediaCommand('prev')
       } else if (action === 'next') {

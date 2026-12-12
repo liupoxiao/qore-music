@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { PlaylistSummary, Track } from '@shared/types'
 import { usePlayerStore } from '@renderer/store/player-store'
+import { syncSystemBarAppearance } from '@mobile/capacitor-bridge'
 import { useWindowsSystemBridge } from '@renderer/engine/smtc-sync'
 import { useViewportLayout } from '@renderer/hooks/useViewportLayout'
 import { useAndroidBackHandler } from '@renderer/hooks/useAndroidBackHandler'
@@ -189,6 +190,7 @@ export const App: React.FC = () => {
   const setActiveTab = usePlayerStore((s) => s.setActiveTab)
   const isMiniMode = usePlayerStore((s) => s.isMiniMode)
   const themeMode = usePlayerStore((s) => s.themeMode)
+  const isFullscreenLyrics = usePlayerStore((s) => s.isFullscreenLyrics)
   const account = usePlayerStore((s) => s.account)
   const userPlaylists = usePlayerStore((s) => s.userPlaylists)
   const recommendPlaylists = usePlayerStore((s) => s.recommendPlaylists)
@@ -223,6 +225,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     void init()
   }, [init])
+
+  useEffect(() => {
+    void syncSystemBarAppearance(!isFullscreenLyrics && themeMode === 'light')
+  }, [themeMode, isFullscreenLyrics])
 
   if (isMiniMode && viewport.isDesktopElectron) {
     return <MiniPlayerView />
@@ -716,7 +722,7 @@ export const App: React.FC = () => {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-32px)] px-4 py-2 rounded-full bg-[#1d1d1f]/90 text-white backdrop-blur-xl border border-white/15 text-xs font-medium shadow-2xl text-center ${
+          className={`fixed left-1/2 -translate-x-1/2 z-[60] pointer-events-none max-w-[calc(100vw-32px)] px-4 py-2 rounded-full bg-[#1d1d1f]/90 text-white backdrop-blur-xl border border-white/15 text-xs font-medium shadow-2xl text-center ${
             isCompact ? 'bottom-[calc(var(--qore-sab)+136px)]' : 'bottom-24'
           }`}
         >

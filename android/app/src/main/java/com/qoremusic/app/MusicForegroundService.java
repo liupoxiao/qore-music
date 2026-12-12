@@ -10,9 +10,6 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
-import android.media.AudioManager;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -51,8 +48,6 @@ public class MusicForegroundService extends Service {
     private static final int NOTIFICATION_ID = 7001;
 
     private MediaSessionCompat mediaSession;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private PowerManager.WakeLock wakeLock;
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
 
@@ -66,23 +61,11 @@ public class MusicForegroundService extends Service {
     private volatile boolean currentIsPlaying = false;
     private volatile boolean isForegroundStarted = false;
 
-    private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
-        if (
-            focusChange == AudioManager.AUDIOFOCUS_LOSS ||
-            focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-        ) {
-            if (currentIsPlaying) {
-                MediaPlaybackPlugin.emitMediaAction("pause", null);
-            }
-        }
-    };
-
     @Override
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
 
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QoreMusic::PlaybackLock");
@@ -93,7 +76,6 @@ public class MusicForegroundService extends Service {
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
             @Override
             public void onPlay() {
-                requestAudioFocus();
                 MediaPlaybackPlugin.emitMediaAction("play", null);
             }
 
@@ -153,20 +135,23 @@ public class MusicForegroundService extends Service {
             pushSessionMetadata();
             refreshNotification();
         } else if (ACTION_UPDATE_STATE.equals(action)) {
-            currentIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false);
+            boolean nextIsPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false);
+            boolean playingChanged = (nextIsPlaying != currentIsPlaying);
+            currentIsPlaying = nextIsPlaying;
             currentPositionMs = Math.max(0L, intent.getLongExtra(EXTRA_POSITION_MS, 0L));
             long dur = intent.getLongExtra(EXTRA_DURATION_MS, -1L);
             if (dur >= 0) currentDurationMs = dur;
 
             if (currentIsPlaying) {
-                requestAudioFocus();
                 acquireWakeLock();
             } else {
                 releaseWakeLock();
             }
 
             pushPlaybackState();
-            refreshNotification();
+            if (!isForegroundStarted || playingChanged) {
+                refreshNotification();
+            }
         }
         return START_STICKY;
     }
@@ -324,23 +309,6 @@ public class MusicForegroundService extends Service {
         }
     }
 
-    private void requestAudioFocus() {
-        if (audioManager == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (audioFocusRequest == null) {
-                AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build();
-                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attrs)
-                    .setOnAudioFocusChangeListener(focusListener)
-                    .build();
-            }
-            audioManager.requestAudioFocus(audioFocusRequest);
-        }
-    }
-
     private void acquireWakeLock() {
         if (wakeLock != null && !wakeLock.isHeld()) {
             wakeLock.acquire(4 * 60 * 60 * 1000L);
@@ -363,9 +331,6 @@ public class MusicForegroundService extends Service {
     @Override
     public void onDestroy() {
         releaseWakeLock();
-        if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-            audioManager.abandonAudioFocusRequest(audioFocusRequest);
-        }
         if (mediaSession != null) {
             mediaSession.setActive(false);
             mediaSession.release();

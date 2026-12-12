@@ -14,6 +14,7 @@ import androidx.activity.SystemBarStyle;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
+import androidx.core.splashscreen.SplashScreen;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -26,6 +27,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        SplashScreen.installSplashScreen(this);
+
         // Must register local Capacitor plugins before super.onCreate() loads the Bridge
         registerPlugin(SystemInsetsPlugin.class);
         registerPlugin(QqLoginPlugin.class);
@@ -44,9 +47,23 @@ public class MainActivity extends BridgeActivity {
         requestNotificationPermissionIfNeeded();
     }
 
+    @SuppressWarnings("deprecation")
     private void configureEdgeToEdgeWindow() {
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+
+        View decorView = window.getDecorView();
+        decorView.setBackgroundColor(Color.parseColor("#0B0B0F"));
+        View statusBarBg = decorView.findViewById(android.R.id.statusBarBackground);
+        if (statusBarBg != null) {
+            statusBarBg.setBackgroundColor(Color.TRANSPARENT);
+        }
+
+        if (bridge != null && bridge.getWebView() != null) {
+            bridge.getWebView().setBackgroundColor(Color.parseColor("#0B0B0F"));
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = window.getAttributes();
@@ -63,7 +80,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         WindowInsetsControllerCompat controller =
-            WindowCompat.getInsetsController(window, window.getDecorView());
+            WindowCompat.getInsetsController(window, decorView);
         controller.setAppearanceLightStatusBars(false);
         controller.setAppearanceLightNavigationBars(false);
     }
@@ -73,6 +90,7 @@ public class MainActivity extends BridgeActivity {
         WebSettings settings = bridge.getWebView().getSettings();
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setDomStorageEnabled(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
     }
 
     private void attachWindowInsetsBridge() {

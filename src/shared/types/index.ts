@@ -136,6 +136,8 @@ export interface DesktopLyricSyncPayload {
 }
 
 export type SystemMediaCommand =
+  | 'play'
+  | 'pause'
   | 'toggle-play'
   | 'prev'
   | 'next'

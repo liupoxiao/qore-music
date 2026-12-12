@@ -548,25 +548,77 @@ export class QQMusicAdapter implements QQLyricFetcher {
     }
   }
 
-  private async verifyStreamUrl(url: string): Promise<boolean> {
-    try {
-      const res = await this.http.request<ArrayBuffer>({
-        url,
-        method: 'GET',
-        headers: {
-          Range: 'bytes=0-15',
-          'User-Agent': DEFAULT_HEADERS['User-Agent']
-        },
-        responseType: 'arraybuffer',
-        timeoutMs: 3500
-      })
-      if ((res.status === 200 || res.status === 206) && res.data) {
-        return hasPlayableAudioMagicBytes(res.data)
+  private async verifyStreamUrl(url: string): Promise<string | null> {
+    let targetUrl = url
+    for (let hop = 0; hop <= 2; hop++) {
+      try {
+        const res = await this.http.request<ArrayBuffer>({
+          url: targetUrl,
+          method: 'GET',
+          headers: {
+            Range: 'bytes=0-15',
+            Referer: DEFAULT_HEADERS.Referer,
+            'User-Agent': DEFAULT_HEADERS['User-Agent']
+          },
+          responseType: 'arraybuffer',
+          timeoutMs: 5000
+        })
+
+        // Manually follow 301/302/303/307/308 redirects (handles cross-scheme https->http on Android HttpURLConnection)
+        if (
+          res.status === 301 ||
+          res.status === 302 ||
+          res.status === 303 ||
+          res.status === 307 ||
+          res.status === 308
+        ) {
+          const location = res.headers['location']
+          if (!location) return null
+          targetUrl = new URL(location, targetUrl).toString()
+          continue
+        }
+
+        if ((res.status === 200 || res.status === 206) && res.data) {
+          return hasPlayableAudioMagicBytes(res.data) ? targetUrl : null
+        }
+        return null
+      } catch {
+        return null
       }
-    } catch {
-      // Stream unreachable or timed out
     }
-    return false
+    return null
+  }
+
+  private buildSipCandidates(rawSips: string[] | undefined): string[] {
+    const ordered: string[] = []
+    const pushUnique = (raw: string) => {
+      const trimmed = raw.trim()
+      if (!trimmed) return
+      const normalized = trimmed.endsWith('/') ? trimmed : `${trimmed}/`
+      if (!ordered.includes(normalized)) {
+        ordered.push(normalized)
+      }
+    }
+
+    const rawList = (rawSips ?? []).map((s) => s.trim()).filter(Boolean)
+    // 1. HTTPS candidates first (prefer isure.stream.qqmusic.qq.com)
+    const httpsList = rawList.map(normalizeHttps)
+    httpsList.sort((a, b) => {
+      const aIsure = a.includes('isure.stream.qqmusic.qq.com') ? 0 : 1
+      const bIsure = b.includes('isure.stream.qqmusic.qq.com') ? 0 : 1
+      return aIsure - bIsure
+    })
+    for (const s of httpsList) pushUnique(s)
+
+    // 2. Preserve original HTTP sip URLs as fallback (for networks/WebViews with HTTPS CDN issues)
+    for (const s of rawList) pushUnique(s)
+
+    // 3. Default CDN fallbacks
+    pushUnique('https://isure.stream.qqmusic.qq.com/')
+    pushUnique('https://ws.stream.qqmusic.qq.com/')
+    pushUnique('http://ws.stream.qqmusic.qq.com/')
+
+    return ordered
   }
 
   async getPlayUrl(track: Track, quality: AudioQuality = 'hq'): Promise<PlayUrlResult> {
@@ -602,6 +654,12 @@ export class QQMusicAdapter implements QQLyricFetcher {
     }
     // Always append server-default C400 m4a as universal final candidate
     candidates.push({ quality: 'standard', filename: undefined })
+
+    let unverifiedFallback: {
+      url: string
+      quality: AudioQuality
+      isTrial: boolean
+    } | null = null
 
     for (const cand of candidates) {
       const param: Record<string, unknown> = {
@@ -646,12 +704,7 @@ export class QQMusicAdapter implements QQLyricFetcher {
             midurlinfo?: Array<{ purl?: string }>
           }
         }
-        const sips = (req0?.data?.sip ?? [])
-          .map(normalizeHttps)
-          .filter(Boolean)
-        if (sips.length === 0) {
-          sips.push('https://ws.stream.qqmusic.qq.com/')
-        }
+        const sips = this.buildSipCandidates(req0?.data?.sip)
         const purl = req0?.data?.midurlinfo?.[0]?.purl || ''
 
         if (purl) {
@@ -669,16 +722,29 @@ export class QQMusicAdapter implements QQLyricFetcher {
             }
           }
 
-          for (const sip of sips.slice(0, 2)) {
+          for (const sip of sips.slice(0, 4)) {
             const fullUrl = `${sip}${purl}`
-            const playable = await this.verifyStreamUrl(fullUrl)
-            if (playable) {
+            const verifiedUrl = await this.verifyStreamUrl(fullUrl)
+            if (verifiedUrl) {
               return {
-                url: fullUrl,
+                url: verifiedUrl,
                 quality: cand.quality,
                 source: 'qqmusic',
                 isTrial
               }
+            }
+          }
+
+          // Record first non-empty purl candidate (preferring standard/hq) in case Range probe timed out or was blocked by CDN
+          if (
+            !unverifiedFallback ||
+            cand.quality === 'standard' ||
+            cand.quality === 'hq'
+          ) {
+            unverifiedFallback = {
+              url: `${sips[0]}${purl}`,
+              quality: cand.quality,
+              isTrial
             }
           }
         }
@@ -697,6 +763,15 @@ export class QQMusicAdapter implements QQLyricFetcher {
           source: 'fallback',
           fallbackSourceName: fb.sourceName
         }
+      }
+    }
+
+    if (unverifiedFallback) {
+      return {
+        url: unverifiedFallback.url,
+        quality: unverifiedFallback.quality,
+        source: 'qqmusic',
+        isTrial: unverifiedFallback.isTrial
       }
     }
 

@@ -239,6 +239,7 @@ interface PlayerState {
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let seekPulseTimer: ReturnType<typeof setTimeout> | null = null
+let playRequestSeq = 0
 
 export const usePlayerStore = create<PlayerState>((set, get) => {
   audioEngine.onTimeUpdate((timeMs, durationMs) => {
@@ -250,6 +251,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
   audioEngine.onEnded(() => {
     void get().playNext(true)
+  })
+
+  audioEngine.onExternalPause(() => {
+    if (get().isPlaying) {
+      set({ isPlaying: false })
+    }
   })
 
   const savedQuality =
@@ -431,6 +438,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     playDemo: async () => {
+      playRequestSeq++
       set({
         currentTrack: DEMO_TRACK,
         queue: [DEMO_TRACK],
@@ -452,6 +460,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await get().playDemo()
         return
       }
+
+      const reqId = ++playRequestSeq
 
       const updatedRecent = [
         track,
@@ -506,12 +516,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const lyricsPromise = window.qppleAPI.lyrics
         .fetch(track)
         .then((res) => {
-          if (get().currentTrack?.mid === track.mid) {
+          if (reqId === playRequestSeq && get().currentTrack?.mid === track.mid) {
             set({ lyrics: res, isLoadingLyrics: false })
           }
         })
         .catch(() => {
-          if (get().currentTrack?.mid === track.mid) {
+          if (reqId === playRequestSeq && get().currentTrack?.mid === track.mid) {
             set({ isLoadingLyrics: false })
           }
         })
@@ -521,6 +531,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           track,
           get().preferredQuality
         )
+        if (reqId !== playRequestSeq) return
+
         if (!urlRes.url) {
           get().showToast(urlRes.error || '无法获取播放链接')
           set({ isPlaying: false })
@@ -529,6 +541,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
 
         const applyRes = async (res: typeof urlRes) => {
+          if (reqId !== playRequestSeq) return
           set({
             activeQuality: res.quality,
             activeSourceLabel:
@@ -543,8 +556,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         try {
           await applyRes(urlRes)
         } catch (playErr) {
+          if (reqId !== playRequestSeq) return
           if (urlRes.quality === 'hr' || urlRes.quality === 'sq') {
             const retryRes = await window.qppleAPI.qqmusic.getPlayUrl(track, 'hq')
+            if (reqId !== playRequestSeq) return
             if (retryRes.url) {
               urlRes = retryRes
               await applyRes(retryRes)
@@ -556,6 +571,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           }
         }
 
+        if (reqId !== playRequestSeq) return
         set({ isPlaying: true })
         if (urlRes.source === 'fallback') {
           get().showToast(`已通过扩展音源「${urlRes.fallbackSourceName}」兜底播放`)
@@ -563,6 +579,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           get().showToast('当前为试听片段，可在「设置」导入扩展音源或登录 VIP 解锁完整版')
         }
       } catch (err) {
+        if (reqId !== playRequestSeq) return
         get().showToast(`播放失败：${err instanceof Error ? err.message : '音频源不可用'}`)
         set({ isPlaying: false })
       }
@@ -576,9 +593,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (isPlaying) {
         audioEngine.pause()
         set({ isPlaying: false })
-      } else {
+        return
+      }
+
+      if (!audioEngine.hasLoadedSource()) {
+        await get().playTrack(currentTrack)
+        return
+      }
+
+      try {
         await audioEngine.play()
         set({ isPlaying: true })
+      } catch (err) {
+        if (currentTrack.source !== 'demo') {
+          await get().playTrack(currentTrack)
+          return
+        }
+        set({ isPlaying: false })
+        get().showToast(`播放失败：${err instanceof Error ? err.message : '无法恢复播放'}`)
       }
     },
 

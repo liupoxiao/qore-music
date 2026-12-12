@@ -15,6 +15,7 @@ export function useWindowsSystemBridge(): void {
   const currentTrack = usePlayerStore((s) => s.currentTrack)
   const isPlaying = usePlayerStore((s) => s.isPlaying)
   const durationMs = usePlayerStore((s) => s.durationMs)
+  const isSeekingPulse = usePlayerStore((s) => s.isSeekingPulse)
   const lyrics = usePlayerStore((s) => s.lyrics)
   const showTranslation = usePlayerStore((s) => s.showTranslation)
   const desktopLyricsOpen = usePlayerStore((s) => s.desktopLyricsOpen)
@@ -45,9 +46,17 @@ export function useWindowsSystemBridge(): void {
 
     const offCmd = window.qppleAPI?.system.onMediaCommand((cmd) => {
       const s = usePlayerStore.getState()
-      if (cmd === 'toggle-play') void s.togglePlay()
-      else if (cmd === 'prev') void s.playPrev()
-      else if (cmd === 'next') void s.playNext()
+      if (cmd === 'play') {
+        if (!s.isPlaying) void s.togglePlay()
+      } else if (cmd === 'pause') {
+        if (s.isPlaying) void s.togglePlay()
+      } else if (cmd === 'toggle-play') {
+        void s.togglePlay()
+      } else if (cmd === 'prev') {
+        void s.playPrev()
+      } else if (cmd === 'next') {
+        void s.playNext()
+      }
     })
 
     const offDesktopState = window.qppleAPI?.desktopLyrics.onStateChange((st) => {
@@ -120,33 +129,24 @@ export function useWindowsSystemBridge(): void {
         durationMs: durationMs || currentTrack.durationMs || 0
       }).catch(() => {})
     }
-  }, [isPlaying, currentTrack, durationMs])
+  }, [isPlaying, currentTrack, durationMs, isSeekingPulse])
 
-  // 4. Low-overhead 1Hz Position Update
+  // 4. Low-overhead 1Hz Position Update for Web MediaSession (Android MediaSessionCompat interpolates natively)
   useEffect(() => {
     const hasMedia = 'mediaSession' in navigator
-    if ((!hasMedia && !isAndroidNative()) || !isPlaying || durationMs <= 0) return
+    if (!hasMedia || !isPlaying || durationMs <= 0) return
     const updatePos = () => {
       const posMs = Math.max(0, audioEngine.getPreciseTimeMs())
       const durSec = durationMs / 1000
       const posSec = Math.min(durSec, posMs / 1000)
-      if (hasMedia) {
-        try {
-          navigator.mediaSession.setPositionState({
-            duration: durSec,
-            playbackRate: 1,
-            position: posSec
-          })
-        } catch {
-          // Ignore transient invalid position state
-        }
-      }
-      if (isAndroidNative()) {
-        void MediaPlayback.updatePlaybackState({
-          isPlaying: true,
-          positionMs: Math.round(posMs),
-          durationMs
-        }).catch(() => {})
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: durSec,
+          playbackRate: 1,
+          position: posSec
+        })
+      } catch {
+        // Ignore transient invalid position state
       }
     }
     updatePos()

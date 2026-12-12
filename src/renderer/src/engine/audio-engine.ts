@@ -1,6 +1,7 @@
 type TimeListener = (timeMs: number, durationMs: number) => void
 type SeekListener = (timeMs: number) => void
 type EndedListener = () => void
+type ExternalPauseListener = () => void
 
 /**
  * High-precision AudioEngine with monotonic VSync clock interpolation.
@@ -29,9 +30,12 @@ class AudioEngine {
   private maxEmittedMs = 0
 
   private uiTimerId: ReturnType<typeof setInterval> | null = null
+  private currentUrl = ''
+  private intentionalPause = false
   private timeListeners = new Set<TimeListener>()
   private seekListeners = new Set<SeekListener>()
   private endedListeners = new Set<EndedListener>()
+  private externalPauseListeners = new Set<ExternalPauseListener>()
 
   constructor() {
     this.audio = new Audio()
@@ -41,6 +45,20 @@ class AudioEngine {
     this.audio.addEventListener('ended', () => {
       this.stopUiTimer()
       this.endedListeners.forEach((fn) => fn())
+    })
+
+    this.audio.addEventListener('pause', () => {
+      const wasIntentional = this.intentionalPause
+      this.intentionalPause = false
+      if (!wasIntentional && !this.audio.ended && this.mode === 'audio') {
+        this.stopUiTimer()
+        this.externalPauseListeners.forEach((fn) => fn())
+      }
+    })
+
+    this.audio.addEventListener('error', () => {
+      this.stopUiTimer()
+      this.currentUrl = ''
     })
 
     this.audio.addEventListener('loadedmetadata', () => {
@@ -62,6 +80,16 @@ class AudioEngine {
   onEnded(fn: EndedListener): () => void {
     this.endedListeners.add(fn)
     return () => this.endedListeners.delete(fn)
+  }
+
+  onExternalPause(fn: ExternalPauseListener): () => void {
+    this.externalPauseListeners.add(fn)
+    return () => this.externalPauseListeners.delete(fn)
+  }
+
+  hasLoadedSource(): boolean {
+    if (this.mode === 'virtual') return true
+    return Boolean(this.currentUrl && !this.audio.error)
   }
 
   /**
@@ -120,8 +148,12 @@ class AudioEngine {
 
   loadStream(url: string): void {
     this.stopUiTimer()
+    this.intentionalPause = true
+    this.audio.pause()
+    this.intentionalPause = false
     this.mode = 'audio'
     this.virtualPlaying = false
+    this.currentUrl = url
     this.resetAnchors(0)
     this.audio.src = url
     this.audio.load()
@@ -129,7 +161,10 @@ class AudioEngine {
 
   loadVirtualDemo(durationMs: number): void {
     this.stopUiTimer()
+    this.intentionalPause = true
     this.audio.pause()
+    this.intentionalPause = false
+    this.currentUrl = ''
     this.audio.removeAttribute('src')
     this.mode = 'virtual'
     this.virtualDurationMs = durationMs
@@ -146,6 +181,7 @@ class AudioEngine {
       this.startUiTimer()
       return
     }
+    this.intentionalPause = false
     await this.audio.play()
     this.resetAnchors(this.audio.currentTime * 1000)
     this.startUiTimer()
@@ -157,6 +193,7 @@ class AudioEngine {
       this.stopUiTimer()
       return
     }
+    this.intentionalPause = true
     this.audio.pause()
     this.resetAnchors(this.audio.currentTime * 1000)
     this.stopUiTimer()

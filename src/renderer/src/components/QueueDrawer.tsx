@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { X, Trash2, Play, Music2 } from 'lucide-react'
 import { usePlayerStore } from '@renderer/store/player-store'
 import { useViewportLayout } from '@renderer/hooks/useViewportLayout'
+import { shouldDismissSheet } from '@renderer/utils/sheet-gesture'
 
 export const QueueDrawer: React.FC = () => {
   const isQueueOpen = usePlayerStore((s) => s.isQueueOpen)
@@ -13,9 +14,145 @@ export const QueueDrawer: React.FC = () => {
   const clearQueue = usePlayerStore((s) => s.clearQueue)
   const { sizeClass } = useViewportLayout()
 
+  const isBottomSheet = sizeClass === 'compact'
+  const [dragOffsetY, setDragOffsetY] = useState(0)
+  const [isDragging, setIsDragging] = useState(false)
+  const [isDismissing, setIsDismissing] = useState(false)
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dragRef = useRef<{
+    active: boolean
+    locked: boolean
+    pointerId: number
+    startX: number
+    startY: number
+    startTime: number
+  }>({
+    active: false,
+    locked: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    startTime: 0
+  })
+
+  useEffect(() => {
+    if (!isQueueOpen) {
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current)
+        dismissTimerRef.current = null
+      }
+      dragRef.current.active = false
+      dragRef.current.locked = false
+      setDragOffsetY(0)
+      setIsDragging(false)
+      setIsDismissing(false)
+    }
+    return () => {
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current)
+        dismissTimerRef.current = null
+      }
+    }
+  }, [isQueueOpen])
+
   if (!isQueueOpen) return null
 
-  const isBottomSheet = sizeClass === 'compact'
+  const beginDrag = (e: React.PointerEvent<HTMLDivElement>, isHandle: boolean) => {
+    if (!isBottomSheet || isDismissing) return
+    if (!isHandle) {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('button, input, a, [data-no-sheet-drag]')) {
+        return
+      }
+    } else {
+      e.stopPropagation()
+    }
+
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current)
+      dismissTimerRef.current = null
+    }
+
+    dragRef.current = {
+      active: true,
+      locked: isHandle,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: performance.now()
+    }
+
+    if (isHandle) {
+      setIsDragging(true)
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragRef.current
+    if (!state.active || state.pointerId !== e.pointerId) return
+
+    const dx = e.clientX - state.startX
+    const dy = e.clientY - state.startY
+
+    if (!state.locked) {
+      if (dy > 6 && dy > Math.abs(dx)) {
+        state.locked = true
+        setIsDragging(true)
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId)
+        } catch {
+          // Ignore
+        }
+      } else if (Math.abs(dx) > 10 || dy < -6) {
+        state.active = false
+        return
+      } else {
+        return
+      }
+    }
+
+    setDragOffsetY(Math.max(0, dy))
+  }
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    const state = dragRef.current
+    if (!state.active || state.pointerId !== e.pointerId) return
+
+    const wasLocked = state.locked
+    const dy = Math.max(0, e.clientY - state.startY)
+    const elapsed = Math.max(1, performance.now() - state.startTime)
+    const velocity = dy / elapsed
+
+    state.active = false
+    state.locked = false
+    setIsDragging(false)
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      // Ignore
+    }
+
+    if (!wasLocked) return
+
+    if (!cancelled && shouldDismissSheet(dy, velocity, window.innerHeight)) {
+      setIsDismissing(true)
+      setDragOffsetY(window.innerHeight)
+      dismissTimerRef.current = setTimeout(() => {
+        dismissTimerRef.current = null
+        setQueueOpen(false)
+      }, 180)
+    } else {
+      setDragOffsetY(0)
+    }
+  }
 
   return (
     <div
@@ -33,18 +170,41 @@ export const QueueDrawer: React.FC = () => {
         style={{
           backgroundColor: 'var(--bg-elevated)',
           borderColor: 'var(--border-subtle)',
-          color: 'var(--text-primary)'
+          color: 'var(--text-primary)',
+          ...(isBottomSheet
+            ? {
+                transform: dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+                transition: isDragging
+                  ? 'none'
+                  : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+              }
+            : {})
         }}
       >
         {isBottomSheet && (
-          <div className="w-full pt-2.5 pb-1 flex justify-center shrink-0">
-            <div className="w-10 h-1 rounded-full bg-black/15 dark:bg-white/20" />
+          <div
+            role="button"
+            tabIndex={-1}
+            aria-label="下拉关闭播放队列"
+            className="w-full py-3 flex justify-center items-center shrink-0 touch-none cursor-grab active:cursor-grabbing"
+            onPointerDown={(e) => beginDrag(e, true)}
+            onPointerMove={moveDrag}
+            onPointerUp={(e) => endDrag(e, false)}
+            onPointerCancel={(e) => endDrag(e, true)}
+          >
+            <div className="w-10 h-1.5 rounded-full bg-black/20 dark:bg-white/25" />
           </div>
         )}
 
         <div
-          className="h-14 px-5 flex items-center justify-between border-b shrink-0"
+          className={`h-14 px-5 flex items-center justify-between border-b shrink-0 ${
+            isBottomSheet ? 'touch-none' : ''
+          }`}
           style={{ borderColor: 'var(--border-subtle)' }}
+          onPointerDown={isBottomSheet ? (e) => beginDrag(e, false) : undefined}
+          onPointerMove={isBottomSheet ? moveDrag : undefined}
+          onPointerUp={isBottomSheet ? (e) => endDrag(e, false) : undefined}
+          onPointerCancel={isBottomSheet ? (e) => endDrag(e, true) : undefined}
         >
           <div>
             <h3 className="text-sm font-semibold">播放队列</h3>
@@ -53,7 +213,7 @@ export const QueueDrawer: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div data-no-sheet-drag="true" className="flex items-center gap-2">
             {queue.length > 0 && (
               <button
                 onClick={clearQueue}

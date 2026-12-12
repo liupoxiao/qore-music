@@ -1,6 +1,8 @@
 package com.qoremusic.app;
 
 import android.app.Activity;
+import android.graphics.Color;
+import android.view.View;
 import android.view.Window;
 import android.webkit.WebView;
 import androidx.core.view.WindowCompat;
@@ -59,6 +61,7 @@ public class SystemInsetsPlugin extends Plugin {
     }
 
     @PluginMethod
+    @SuppressWarnings("deprecation")
     public void setSystemBarStyle(PluginCall call) {
         boolean isLight = Boolean.TRUE.equals(call.getBoolean("isLight", false));
         Activity activity = getActivity();
@@ -69,10 +72,24 @@ public class SystemInsetsPlugin extends Plugin {
         getBridge().executeOnMainThread(() -> {
             Window window = activity.getWindow();
             if (window != null) {
+                View decorView = window.getDecorView();
                 WindowInsetsControllerCompat controller =
-                    WindowCompat.getInsetsController(window, window.getDecorView());
+                    WindowCompat.getInsetsController(window, decorView);
                 controller.setAppearanceLightStatusBars(isLight);
                 controller.setAppearanceLightNavigationBars(isLight);
+
+                int bgColor = isLight ? Color.parseColor("#F5F5F7") : Color.parseColor("#0B0B0F");
+                decorView.setBackgroundColor(bgColor);
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().setBackgroundColor(bgColor);
+                }
+
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                View statusBarBg = decorView.findViewById(android.R.id.statusBarBackground);
+                if (statusBarBg != null) {
+                    statusBarBg.setBackgroundColor(Color.TRANSPARENT);
+                }
             }
             call.resolve();
         });

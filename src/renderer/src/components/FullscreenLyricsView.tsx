@@ -27,6 +27,7 @@ import { usePlayerStore } from '@renderer/store/player-store'
 import { audioEngine } from '@renderer/engine/audio-engine'
 import { QualitySelector } from '@renderer/components/QualitySelector'
 import { useViewportLayout } from '@renderer/hooks/useViewportLayout'
+import { shouldDismissSheet } from '@renderer/utils/sheet-gesture'
 
 function formatTime(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000))
@@ -173,8 +174,49 @@ export const FullscreenLyricsView: React.FC = () => {
   const [isWindowVisible, setIsWindowVisible] = useState(!document.hidden)
   const [fpsMenuOpen, setFpsMenuOpen] = useState(false)
   const [mobileSubView, setMobileSubView] = useState<'cover' | 'lyrics'>('lyrics')
+  const [dragOffsetY, setDragOffsetY] = useState(0)
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false)
+  const [isDismissingSheet, setIsDismissingSheet] = useState(false)
   const fpsMenuRef = useRef<HTMLDivElement>(null)
   const lyricPlayerRef = useRef<LyricPlayerRef>(null)
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dragRef = useRef<{
+    active: boolean
+    locked: boolean
+    pointerId: number
+    startX: number
+    startY: number
+    startTime: number
+    isHandle: boolean
+  }>({
+    active: false,
+    locked: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    isHandle: false
+  })
+
+  useEffect(() => {
+    if (!isFullscreenLyrics) {
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current)
+        dismissTimerRef.current = null
+      }
+      dragRef.current.active = false
+      dragRef.current.locked = false
+      setDragOffsetY(0)
+      setIsDraggingSheet(false)
+      setIsDismissingSheet(false)
+    }
+    return () => {
+      if (dismissTimerRef.current) {
+        clearTimeout(dismissTimerRef.current)
+        dismissTimerRef.current = null
+      }
+    }
+  }, [isFullscreenLyrics])
 
   useEffect(() => {
     const onVis = () => setIsWindowVisible(!document.hidden)
@@ -287,6 +329,112 @@ export const FullscreenLyricsView: React.FC = () => {
   const isLandscapeStage = viewport.isLandscapeShort
   const isMobilePortraitStage = !isDesktopStage && !isLandscapeStage
 
+  const canDragSheet = !viewport.isDesktopElectron
+
+  const beginSheetDrag = (
+    e: React.PointerEvent<HTMLDivElement>,
+    isHandle: boolean
+  ) => {
+    if (!canDragSheet || isDismissingSheet) return
+    if (!isHandle) {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('button, input, select, a, [data-no-sheet-drag]')) {
+        return
+      }
+    } else {
+      e.stopPropagation()
+    }
+
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current)
+      dismissTimerRef.current = null
+    }
+
+    dragRef.current = {
+      active: true,
+      locked: isHandle,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: performance.now(),
+      isHandle
+    }
+
+    if (isHandle) {
+      setIsDraggingSheet(true)
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  const moveSheetDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = dragRef.current
+    if (!state.active || state.pointerId !== e.pointerId) return
+
+    const dx = e.clientX - state.startX
+    const dy = e.clientY - state.startY
+
+    if (!state.locked) {
+      if (dy > 6 && dy > Math.abs(dx)) {
+        state.locked = true
+        setIsDraggingSheet(true)
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId)
+        } catch {
+          // Ignore
+        }
+      } else if (Math.abs(dx) > 10 || dy < -6) {
+        state.active = false
+        return
+      } else {
+        return
+      }
+    }
+
+    setDragOffsetY(Math.max(0, dy))
+  }
+
+  const endSheetDrag = (
+    e: React.PointerEvent<HTMLDivElement>,
+    cancelled = false
+  ) => {
+    const state = dragRef.current
+    if (!state.active || state.pointerId !== e.pointerId) return
+
+    const wasLocked = state.locked
+    const dy = Math.max(0, e.clientY - state.startY)
+    const elapsed = Math.max(1, performance.now() - state.startTime)
+    const velocity = dy / elapsed
+
+    state.active = false
+    state.locked = false
+    setIsDraggingSheet(false)
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      // Ignore
+    }
+
+    if (!wasLocked) return
+
+    if (!cancelled && shouldDismissSheet(dy, velocity, window.innerHeight)) {
+      setIsDismissingSheet(true)
+      setDragOffsetY(window.innerHeight)
+      dismissTimerRef.current = setTimeout(() => {
+        dismissTimerRef.current = null
+        setFullscreenLyrics(false)
+      }, 180)
+    } else {
+      setDragOffsetY(0)
+    }
+  }
+
   const renderLyricsStage = (emptyCompact = false) => (
     <div className="relative min-h-0 h-full w-full overflow-hidden fullscreen-lyrics-mask">
       {isLoadingLyrics ? (
@@ -325,7 +473,17 @@ export const FullscreenLyricsView: React.FC = () => {
   )
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#0a0a0f] text-white">
+    <div
+      className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[#0a0a0f] text-white"
+      style={{
+        transform: dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+        transition: isDraggingSheet
+          ? 'none'
+          : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 200ms ease',
+        borderTopLeftRadius: dragOffsetY > 4 ? '24px' : undefined,
+        borderTopRightRadius: dragOffsetY > 4 ? '24px' : undefined
+      }}
+    >
       {/* 1:1 Apple Music Fluid Mesh Background */}
       <div className="absolute inset-0 z-0 pointer-events-none">
         <BackgroundRender
@@ -342,11 +500,28 @@ export const FullscreenLyricsView: React.FC = () => {
         <div className="absolute inset-0 bg-gradient-to-b from-black/28 via-black/18 to-black/42" />
       </div>
 
-      {/* Top Overlay Bar (Safe-area aware, never collides with status bar / cutout) */}
-      <div className="app-drag relative z-20 safe-pt-2 safe-px-4 pb-1 shrink-0">
+      {/* Top Overlay Bar (Safe-area aware, supports pull-down to dismiss on mobile/touch) */}
+      <div
+        className={`app-drag relative z-20 safe-pt-2 safe-px-4 pb-1 shrink-0 ${
+          canDragSheet ? 'touch-none' : ''
+        }`}
+        onPointerDown={(e) => beginSheetDrag(e, false)}
+        onPointerMove={moveSheetDrag}
+        onPointerUp={(e) => endSheetDrag(e, false)}
+        onPointerCancel={(e) => endSheetDrag(e, true)}
+      >
         {isMobilePortraitStage && (
-          <div className="w-full flex justify-center pb-1.5">
-            <div className="w-9 h-1 rounded-full bg-white/30" />
+          <div
+            role="button"
+            tabIndex={-1}
+            aria-label="下拉收起播放页"
+            className="app-no-drag w-full flex justify-center items-center py-2.5 -mt-1 touch-none cursor-grab active:cursor-grabbing"
+            onPointerDown={(e) => beginSheetDrag(e, true)}
+            onPointerMove={moveSheetDrag}
+            onPointerUp={(e) => endSheetDrag(e, false)}
+            onPointerCancel={(e) => endSheetDrag(e, true)}
+          >
+            <div className="w-10 h-1.5 rounded-full bg-white/40" />
           </div>
         )}
         <div className="min-h-[44px] flex items-center justify-between gap-2">
@@ -359,7 +534,10 @@ export const FullscreenLyricsView: React.FC = () => {
             <ChevronDown className="w-5 h-5" />
           </button>
 
-          <div className="app-no-drag flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap justify-end">
+          <div
+            data-no-sheet-drag="true"
+            className="app-no-drag flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap justify-end"
+          >
             {lyrics?.source && !viewport.isTinyWidth && (
               <span className="px-2.5 py-1 rounded-full bg-white/10 backdrop-blur-md text-[11px] font-medium text-white/75 truncate max-w-[130px]">
                 {SOURCE_LABELS[lyrics.source] ?? lyrics.source}
