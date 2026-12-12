@@ -58,5 +58,5 @@ npm run cap:sync        # 构建 dist-android 并同步至 android/ 工程
 仓库已配置 [.github/workflows/android-apk.yml](file:///Users/luxinyu/PythonProjects/qore-music/.github/workflows/android-apk.yml)：
 
 1. 推送代码到 `main`（或在 GitHub Actions 页面手动点击 `Run workflow`）。
-2. 流水线会自动安装 Node 22、Java 21 与 Android SDK，依次执行测试、类型检查、`npm run cap:sync` 与 `./gradlew assembleDebug`。
+2. 流水线会自动安装 Node 24、Java 21 与 Android SDK，依次执行测试、类型检查、`npm run cap:sync` 与 `./gradlew assembleDebug`。
 3. 构建完成后，在对应 Workflow Run 底部的 **Artifacts** 中下载 `Qore-Music-android-debug` 即可安装真机测试。
