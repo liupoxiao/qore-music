@@ -1,6 +1,6 @@
 # Qore Music Desktop (`v1.1.0`)
 
-以 [Qore Music Android (`android` 分支)](https://github.com/liupoxiao/qore-music/tree/android) 为唯一蓝本，采用 **Electron + React 19 + TypeScript** 从零 1:1 重构的桌面端音乐播放器（支持 **Windows** 与 **macOS**）。
+采用 **Electron + React 19 + TypeScript** 从零 1:1 重构的桌面端音乐播放器（支持 **Windows** 与 **macOS**）。
 
 ## 核心特性
 
