@@ -57,5 +57,5 @@ jobs:
           if (-not (gh release view "$env:RELEASE_TAG" 2>$null)) {
             gh release create "$env:RELEASE_TAG" --title "Qore Music $env:RELEASE_TAG" --notes "Qore Music $env:RELEASE_TAG (Windows + macOS arm64/x64)"
           }
-          $files = Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $_.FullName }
-          if ($files) { gh release upload "$env:RELEASE_TAG" @files --clobber }
+          $files = @(Get-ChildItem -Path release -Filter "*.exe" | ForEach-Object { $_.FullName })
+          if ($files.Count -gt 0) { gh release upload "$env:RELEASE_TAG" @files --clobber }
