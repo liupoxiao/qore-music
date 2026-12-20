@@ -1,9 +1,9 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { app } from 'electron';
 
 export interface MeisourceManifest {
   id: string;
@@ -78,6 +78,23 @@ export function readZipEntries(zipBuffer: Buffer): Map<string, Buffer> {
   return entries;
 }
 
+function normalizeCookieString(cookie: string): string {
+  if (!cookie || !cookie.trim()) return '';
+  // Keep later non-empty values so domain-specific y.qq.com cookies override earlier generic .qq.com cookies
+  const map = new Map<string, string>();
+  for (const part of cookie.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1).trim();
+    if (!name || !val) continue;
+    map.set(name, val);
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
 function hostAllowed(urlStr: string, patterns: string[] = []): boolean {
   if (patterns.length === 0) return true;
   let hostname = '';
@@ -102,7 +119,15 @@ export class MeisourceRuntime {
   private installationId: string;
 
   constructor(private resourcesDir: string, userDataDir?: string) {
-    this.stateDir = path.join(userDataDir ?? app.getPath('userData'), 'meisource-state');
+    let base = userDataDir;
+    if (!base) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const electron = require('electron');
+        base = electron?.app?.getPath?.('userData');
+      } catch {}
+    }
+    this.stateDir = path.join(base || path.join(os.tmpdir(), 'qore-music-desktop'), 'meisource-state');
     fs.mkdirSync(this.stateDir, { recursive: true });
     this.installationId = this.loadOrCreateInstallId();
     this.loadBundledSources();
@@ -162,14 +187,22 @@ export class MeisourceRuntime {
     if (!entryBuf) throw new Error(`Missing entry ${manifest.entry} in .meisource`);
 
     const saved = this.loadSavedState(manifest.id);
+    const savedConfig = { ...(saved.config ?? {}) };
+    const savedStorage = { ...(saved.storage ?? {}) };
+    if (savedConfig.cookie) {
+      savedConfig.cookie = normalizeCookieString(savedConfig.cookie);
+    }
+    if (savedStorage.cookie) {
+      savedStorage.cookie = normalizeCookieString(savedStorage.cookie);
+    }
     const plugin: LoadedPlugin = {
       manifest,
       script: entryBuf.toString('utf8'),
       builtIn,
       enabled: saved.enabled ?? true,
       filePath,
-      config: saved.config ?? {},
-      storage: saved.storage ?? {},
+      config: savedConfig,
+      storage: savedStorage,
     };
     this.plugins.set(manifest.providerId, plugin);
     return plugin;
@@ -214,8 +247,88 @@ export class MeisourceRuntime {
       enabled: p.enabled,
       builtIn: p.builtIn,
       capabilities: p.manifest.capabilities ?? [],
-      hasSession: Boolean(p.config.cookie || p.storage.cookie || p.storage.musicKey),
+      hasSession: Boolean(p.config.cookie || p.storage.cookie || p.storage.musicKey || p.storage.appSession),
     }));
+  }
+
+  getPluginAuthMaterial(providerId: string): {
+    cookie: string;
+    uin: string;
+    musicKeys: string[];
+    isWechat: boolean;
+    hasSession: boolean;
+  } {
+    const plugin = this.plugins.get(providerId);
+    if (!plugin) return { cookie: '', uin: '', musicKeys: [], isWechat: false, hasSession: false };
+
+    if (plugin.storage.appSession) {
+      try {
+        const appSess = JSON.parse(plugin.storage.appSession);
+        if (appSess?.musicId && appSess?.musicKey) {
+          const uin = String(appSess.musicId).replace(/^[oO]0*/, '');
+          const mk = String(appSess.musicKey).trim();
+          const cookie = `uin=${uin}; qqmusic_uin=${uin}; qqmusic_key=${mk}; qm_keyst=${mk}`;
+          return {
+            cookie,
+            uin,
+            musicKeys: [mk],
+            isWechat: Number(appSess.loginType) === 1 || mk.startsWith('W_X'),
+            hasSession: true,
+          };
+        }
+      } catch {}
+    }
+
+    const cookie = normalizeCookieString(plugin.storage.cookie || plugin.config.cookie || '');
+    const map: Record<string, string> = {};
+    for (const part of cookie.split(';')) {
+      const eq = part.indexOf('=');
+      if (eq <= 0) continue;
+      const k = part.slice(0, eq).trim();
+      const v = part.slice(eq + 1).trim();
+      if (k && v) map[k] = v;
+    }
+
+    const cleanDigits = (raw?: string): string => {
+      if (!raw) return '';
+      let s = raw;
+      try {
+        s = decodeURIComponent(raw);
+      } catch {}
+      const stripped = s.trim().replace(/^[oO]0*/, '').replace(/^0+/, '');
+      return /^\d+$/.test(stripped) ? stripped : '';
+    };
+
+    const musicKeys = Array.from(
+      new Set([map.qqmusic_key, map.qm_keyst].map((k) => (k ?? '').trim()).filter(Boolean)),
+    );
+    const primaryKey = musicKeys[0] || '';
+    const loginType = (map.login_type ?? '').trim();
+    const uUin = cleanDigits(map.uin);
+    const pUin = uUin || cleanDigits(map.p_uin);
+    const wxUin = cleanDigits(map.wxuin);
+    const qmUin = cleanDigits(map.qqmusic_uin);
+    const cfgUin = cleanDigits(plugin.config.uin);
+
+    const isWechat =
+      loginType === '2' ||
+      (loginType !== '1' &&
+        (primaryKey.startsWith('W_X') || Boolean(wxUin && (map.wxopenid || !pUin))));
+
+    const uin =
+      (isWechat ? wxUin || qmUin || (primaryKey.startsWith('W_X') ? uUin : '') : pUin || qmUin) ||
+      cfgUin ||
+      wxUin ||
+      pUin ||
+      '';
+
+    return {
+      cookie,
+      uin,
+      musicKeys,
+      isWechat,
+      hasSession: Boolean(uin && (musicKeys.length > 0 || map.p_skey || map.skey || map.p_lskey)),
+    };
   }
 
   importMeisource(sourcePath: string) {
@@ -248,15 +361,24 @@ export class MeisourceRuntime {
   updateConfig(providerId: string, patch: Record<string, string>): boolean {
     const plugin = this.plugins.get(providerId);
     if (!plugin) return false;
-    plugin.config = { ...plugin.config, ...patch };
+    const normalizedPatch = { ...patch };
+    if (typeof normalizedPatch.cookie === 'string') {
+      normalizedPatch.cookie = normalizeCookieString(normalizedPatch.cookie);
+    }
+    plugin.config = { ...plugin.config, ...normalizedPatch };
     this.persistState(plugin);
     return true;
   }
 
   /**
-   * Executes an operation on a `.meisource` plugin using the exact Android ScriptRuntime 5-hop protocol.
+   * Executes an operation on a `.meisource` plugin using the exact Android ScriptRuntime multi-hop protocol.
    */
-  async invoke(providerId: string, operation: string, params: Record<string, unknown> = {}): Promise<unknown> {
+  async invoke(
+    providerId: string,
+    operation: string,
+    params: Record<string, unknown> = {},
+    overrideContext?: { config?: Record<string, string>; storage?: Record<string, string>; persistStorage?: boolean },
+  ): Promise<unknown> {
     const plugin = this.plugins.get(providerId);
     if (!plugin) throw new Error(`Source plugin not found: ${providerId}`);
     if (!plugin.enabled) throw new Error(`Source plugin disabled: ${providerId}`);
@@ -265,17 +387,27 @@ export class MeisourceRuntime {
     const vmContext = vm.createContext({
       console: { log: () => {}, warn: () => {}, error: () => {} },
     });
-    vm.runInContext(plugin.script, vmContext, { timeout: 3000 });
+    vm.runInContext(plugin.script, vmContext, { timeout: 5000 });
 
     let state: unknown = null;
     let lastResponse: unknown = null;
+    let workingStorage: Record<string, string> = {
+      ...plugin.storage,
+      ...(overrideContext?.storage ?? {}),
+    };
+    const effectiveConfig: Record<string, string> = {
+      ...plugin.config,
+      ...(overrideContext?.config ?? {}),
+    };
+    const shouldPersist = overrideContext?.persistStorage ?? !overrideContext;
 
-    for (let hop = 0; hop < 5; hop++) {
+    for (let hop = 0; hop < 10; hop++) {
       const ctxObj = {
         pluginId: plugin.manifest.id,
         providerId: plugin.manifest.providerId,
-        config: { ...plugin.config },
-        storage: { ...plugin.storage },
+        apiVersion: plugin.manifest.apiVersion ?? 2,
+        config: { ...effectiveConfig },
+        storage: { ...workingStorage },
         now: Date.now(),
         secureRandomBase64: crypto.randomBytes(256).toString('base64'),
         device: {
@@ -292,12 +424,19 @@ export class MeisourceRuntime {
           ? `(function(){ const __p = typeof sourcePlugin !== "undefined" ? sourcePlugin : globalThis.sourcePlugin; if (!__p || typeof __p[${JSON.stringify(operation)}] !== "function") return JSON.stringify({ error: "UNSUPPORTED" }); return JSON.stringify(__p[${JSON.stringify(operation)}](${JSON.stringify(params)}, ${JSON.stringify(ctxObj)})); })()`
           : `(function(){ const __p = typeof sourcePlugin !== "undefined" ? sourcePlugin : globalThis.sourcePlugin; return JSON.stringify(__p.onResponse(${JSON.stringify(operation)}, ${JSON.stringify(lastResponse)}, ${JSON.stringify(state)}, ${JSON.stringify(ctxObj)})); })()`;
 
-      const raw = vm.runInContext(expr, vmContext, { timeout: 3000 }) as string;
+      const raw = vm.runInContext(expr, vmContext, { timeout: 5000 }) as string;
       const envelope = raw ? JSON.parse(raw) : null;
 
       if (envelope && typeof envelope === 'object' && envelope.storage && typeof envelope.storage === 'object') {
-        plugin.storage = { ...plugin.storage, ...envelope.storage };
-        this.persistState(plugin);
+        workingStorage = { ...workingStorage, ...envelope.storage };
+        if (shouldPersist) {
+          plugin.storage = { ...plugin.storage, ...envelope.storage };
+          this.persistState(plugin);
+        } else if (envelope.storage.androidSession) {
+          // Persist reusable Android anonymous/device session token safely without overwriting web cookie
+          plugin.storage = { ...plugin.storage, androidSession: String(envelope.storage.androidSession) };
+          this.persistState(plugin);
+        }
       }
 
       if (envelope && typeof envelope === 'object' && envelope.request) {
@@ -325,8 +464,8 @@ export class MeisourceRuntime {
           });
           lastResponse =
             req.responseEncoding === 'base64'
-              ? { status: res.status, headers: headersObj, bodyBase64: buf.toString('base64') }
-              : { status: res.status, headers: headersObj, body: buf.toString('utf8') };
+              ? { status: res.status, finalUrl: res.url, headers: headersObj, bodyBase64: buf.toString('base64') }
+              : { status: res.status, finalUrl: res.url, headers: headersObj, body: buf.toString('utf8') };
         } catch (err) {
           if (req.errorResponse) {
             lastResponse = { status: 0, headers: {}, body: '', error: String(err) };
@@ -345,5 +484,56 @@ export class MeisourceRuntime {
     }
 
     throw new Error(`Source request hop limit exceeded for ${providerId}/${operation}`);
+  }
+
+  /**
+   * Invokes an operation using synthesized mobile client `appSession` (`ct: "11"`) credentials derived
+   * from the user's authenticated `qm_keyst`/`qqmusic_key` + `uin` when Web `platform: "20"` restricts VIP formats.
+   * IMPORTANT: `qq-music.meisource`'s `y(t)` computes SHA-1 (40 hex chars) of `config.cookie`, NOT SHA-256!
+   */
+  async invokeQqMobileSession(operation: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    const auth = this.getPluginAuthMaterial('qqmusic');
+    if (!auth.hasSession || !auth.uin || !/^[1-9]\d{0,18}$/.test(auth.uin) || auth.musicKeys.length === 0) {
+      throw new Error('AUTH_REQUIRED');
+    }
+
+    const emptyCookieSha1 = crypto.createHash('sha1').update('').digest('hex');
+    let lastErr: unknown = new Error('UNAVAILABLE');
+
+    for (const musicKey of auth.musicKeys) {
+      const primaryLoginType = auth.isWechat || musicKey.startsWith('W_X') ? 1 : 2;
+      const altLoginType = primaryLoginType === 1 ? 2 : 1;
+
+      for (const loginType of [primaryLoginType, altLoginType]) {
+        try {
+          return await this.invoke(
+            'qqmusic',
+            operation,
+            params,
+            {
+              config: { cookie: '', uin: auth.uin },
+              storage: {
+                cookie: '',
+                manualCookieTag: emptyCookieSha1,
+                appSession: JSON.stringify({
+                  musicId: auth.uin,
+                  musicKey,
+                  loginType,
+                }),
+              },
+              persistStorage: false,
+            },
+          );
+        } catch (err) {
+          lastErr = err;
+          const msg = String(err);
+          if (!msg.includes('AUTH_EXPIRED') && !msg.includes('AUTH_REQUIRED')) {
+            // Non-auth error (e.g., UNAVAILABLE for this specific quality), no need to flip loginType
+            break;
+          }
+        }
+      }
+    }
+    throw lastErr;
   }
 }

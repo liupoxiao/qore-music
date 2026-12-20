@@ -15,6 +15,8 @@ export interface CollapsibleHeaderProps {
   scrollProgress: number; // 0 = expanded large title, 1 = collapsed centered top bar
   isDark: boolean;
   onBack?: () => void;
+  vipBadge?: string;
+  onClickVip?: () => void;
   actions?: HeaderAction[];
 }
 
@@ -30,6 +32,8 @@ export const CollapsibleHeader: React.FC<CollapsibleHeaderProps> = ({
   scrollProgress,
   isDark,
   onBack,
+  vipBadge,
+  onClickVip,
   actions = [],
 }) => {
   const clamped = Math.max(0, Math.min(1, scrollProgress));
@@ -99,8 +103,30 @@ export const CollapsibleHeader: React.FC<CollapsibleHeaderProps> = ({
         )}
       </div>
 
-      {/* Right: Dual-Icon Liquid Glass Capsule */}
-      <div style={{ position: 'relative', zIndex: 2, minWidth: '88px', display: 'flex', justifyContent: 'flex-end', pointerEvents: 'auto' }}>
+      {/* Right: Optional VIP Badge + Dual-Icon Liquid Glass Capsule */}
+      <div style={{ position: 'relative', zIndex: 2, minWidth: '88px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', pointerEvents: 'auto' }}>
+        {vipBadge && (
+          <button
+            onClick={onClickVip}
+            title={`已激活会员权益：${vipBadge}`}
+            style={{
+              height: '30px',
+              padding: '0 10px',
+              borderRadius: '999px',
+              background: 'linear-gradient(135deg, #28C76F 0%, #11998E 100%)',
+              color: '#FFFFFF',
+              fontSize: '11.5px',
+              fontWeight: 800,
+              boxShadow: '0 4px 12px rgba(17, 153, 142, 0.28)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span>VIP · {vipBadge}</span>
+          </button>
+        )}
         {actions.length > 0 && (
           <GlasmioSurface
             variant="button"

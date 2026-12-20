@@ -1,11 +1,17 @@
 import React, { useState } from 'react';
-import { Track } from '@core/types/media';
+import { SourcePluginInfo, Track } from '@core/types/media';
 import { SEED_TRACKS } from '@renderer/data/seedCatalog';
 import { GlasmioGroupedList, GlasmioListRow } from '@renderer/components/glasmio/GlasmioGroupedList';
 import { SfIcon } from '@renderer/components/glasmio/SfIcons';
+import { formatTrackSubtitle, mapMeisourceTrack } from '@renderer/utils/mediaMap';
 
 export interface SearchPageProps {
+  sources: SourcePluginInfo[];
   activeSource: string;
+  history: string[];
+  onUpdateHistory: (next: string[]) => void;
+  isTrackLiked: (track: Track) => boolean;
+  onToggleLikeTrack: (track: Track) => void;
   onChangeSource: (providerId: string) => void;
   onPlayTrack: (track: Track, list?: Track[]) => void;
   onPlayNext: (track: Track) => void;
@@ -14,54 +20,54 @@ export interface SearchPageProps {
 const HOT_KEYWORDS = ['周杰伦', '林俊杰', '邓紫棋', '方大同', 'City Pop', '陈奕迅', '王菲', '陶喆'];
 
 export const SearchPage: React.FC<SearchPageProps> = ({
+  sources,
   activeSource,
+  history,
+  onUpdateHistory,
+  isTrackLiked,
+  onToggleLikeTrack,
   onChangeSource,
   onPlayTrack,
   onPlayNext,
 }) => {
   const [query, setQuery] = useState('');
-  const [history, setHistory] = useState<string[]>(['晴天', '修炼爱情', '方大同']);
   const [results, setResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
   const [resultTab, setResultTab] = useState<'track' | 'album' | 'artist' | 'playlist'>('track');
 
-  const executeSearch = async (keyword: string) => {
+  const sourceOptions = [
+    ...sources.filter((s) => s.enabled).map((s) => ({ id: s.providerId, label: s.name })),
+    { id: 'netease', label: '网易云音乐' },
+  ];
+
+  const executeSearch = async (keyword: string, sourceOverride?: string) => {
     const q = keyword.trim();
     if (!q) return;
+    const targetSource = sourceOverride ?? activeSource;
     setQuery(q);
-    setHistory((prev) => [q, ...prev.filter((item) => item !== q)].slice(0, 10));
+    onUpdateHistory([q, ...history.filter((item) => item !== q)].slice(0, 12));
     setSearching(true);
 
     try {
-      if (activeSource === 'netease' && window.qoreDesktop?.neteaseSearch) {
+      if (targetSource === 'netease' && window.qoreDesktop?.neteaseSearch) {
         const list = await window.qoreDesktop.neteaseSearch(q);
         if (Array.isArray(list) && list.length > 0) {
           setResults(list);
           setSearching(false);
           return;
         }
-      } else if (activeSource === 'qqmusic' && window.qoreDesktop?.invokeSource) {
-        const res: any = await window.qoreDesktop.invokeSource('qqmusic', 'catalog.search', {
+      } else if (window.qoreDesktop?.invokeSource) {
+        const res: any = await window.qoreDesktop.invokeSource(targetSource, 'catalog.search', {
           query: q,
-          type: resultTab,
-          page: 1,
+          type: 'track',
+          offset: 0,
           limit: 30,
         });
         const items = res?.items ?? res?.tracks ?? [];
         if (Array.isArray(items) && items.length > 0) {
           const mapped: Track[] = items
-            .map((entry: any) => entry.track ?? entry)
-            .filter((t: any) => t?.title)
-            .map((t: any) => ({
-              id: String(t.trackId ?? t.id),
-              providerId: 'qqmusic',
-              title: t.title,
-              artists: (t.artists ?? []).map((a: any) => ({ id: String(a.artistId ?? ''), name: a.name ?? '' })),
-              album: { id: String(t.album?.albumId ?? ''), title: t.album?.title ?? '' },
-              durationMs: Number(t.durationMs ?? 0),
-              coverUrl: t.artworkUrl ?? '',
-              quality: 'sq_flac',
-            }));
+            .map((entry: any) => mapMeisourceTrack(entry, targetSource))
+            .filter((t): t is Track => Boolean(t));
           if (mapped.length > 0) {
             setResults(mapped);
             setSearching(false);
@@ -119,6 +125,23 @@ export const SearchPage: React.FC<SearchPageProps> = ({
             fontSize: '15px',
           }}
         />
+        {query && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setResults([]);
+            }}
+            style={{
+              padding: '4px 8px',
+              borderRadius: '999px',
+              color: 'var(--text-secondary)',
+              fontSize: '12px',
+            }}
+          >
+            清除
+          </button>
+        )}
         <button
           type="submit"
           style={{
@@ -137,13 +160,15 @@ export const SearchPage: React.FC<SearchPageProps> = ({
       {/* Source & Type Switcher */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', gap: '8px' }}>
-          {[
-            { id: 'qqmusic', label: 'QQ 音乐' },
-            { id: 'netease', label: '网易云音乐' },
-          ].map((src) => (
+          {sourceOptions.map((src) => (
             <button
               key={src.id}
-              onClick={() => onChangeSource(src.id)}
+              onClick={() => {
+                onChangeSource(src.id);
+                if (query.trim()) {
+                  executeSearch(query, src.id);
+                }
+              }}
               style={{
                 padding: '5px 12px',
                 borderRadius: '999px',
@@ -189,28 +214,30 @@ export const SearchPage: React.FC<SearchPageProps> = ({
       {/* Hot & History */}
       {results.length === 0 && (
         <>
-          <div style={{ marginBottom: '20px' }}>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '10px' }}>
-              搜索历史
+          {history.length > 0 && (
+            <div style={{ marginBottom: '20px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                搜索历史
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                {history.map((item) => (
+                  <button
+                    key={item}
+                    onClick={() => executeSearch(item)}
+                    style={{
+                      padding: '6px 13px',
+                      borderRadius: '999px',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--divider)',
+                      fontSize: '13px',
+                    }}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-              {history.map((item) => (
-                <button
-                  key={item}
-                  onClick={() => executeSearch(item)}
-                  style={{
-                    padding: '6px 13px',
-                    borderRadius: '999px',
-                    background: 'var(--bg-surface)',
-                    border: '1px solid var(--divider)',
-                    fontSize: '13px',
-                  }}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
 
           <div>
             <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '10px' }}>
@@ -243,34 +270,51 @@ export const SearchPage: React.FC<SearchPageProps> = ({
 
       {!searching && results.length > 0 && (
         <GlasmioGroupedList header={`搜索结果 (${results.length})`}>
-          {results.map((track, idx) => (
-            <GlasmioListRow
-              key={`${track.id}-${idx}`}
-              icon="musicNote"
-              iconBg="linear-gradient(135deg, #FF3B30, #FF9F0A)"
-              title={track.title}
-              subtitle={`${track.artists.map((a) => a.name).join(' / ')} · ${track.album.title}`}
-              trailing={
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPlayNext(track);
-                  }}
-                  style={{
-                    padding: '5px 10px',
-                    borderRadius: '999px',
-                    background: 'var(--bg-surface-subtle)',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                  }}
-                >
-                  下一首播放
-                </button>
-              }
-              isLast={idx === results.length - 1}
-              onClick={() => onPlayTrack(track, results)}
-            />
-          ))}
+          {results.map((track, idx) => {
+            const liked = isTrackLiked(track);
+            return (
+              <GlasmioListRow
+                key={`${track.providerId}-${track.id}-${idx}`}
+                icon="musicNote"
+                iconBg="linear-gradient(135deg, #FF3B30, #FF9F0A)"
+                coverUrl={track.coverUrl}
+                title={track.title}
+                subtitle={formatTrackSubtitle(track)}
+                trailing={
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={(e) => e.stopPropagation()}>
+                    <button
+                      aria-label={liked ? '取消喜欢' : '喜欢'}
+                      onClick={() => onToggleLikeTrack(track)}
+                      style={{
+                        width: '30px',
+                        height: '30px',
+                        borderRadius: '999px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SfIcon name="heart" size={16} color={liked ? '#FF2D55' : 'var(--text-tertiary)'} filled={liked} />
+                    </button>
+                    <button
+                      onClick={() => onPlayNext(track)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '999px',
+                        background: 'var(--bg-surface-subtle)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      下一首播放
+                    </button>
+                  </div>
+                }
+                isLast={idx === results.length - 1}
+                onClick={() => onPlayTrack(track, results)}
+              />
+            );
+          })}
         </GlasmioGroupedList>
       )}
     </div>

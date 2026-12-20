@@ -55,6 +55,18 @@ export interface SettingsPageProps {
   onOpenWebLogin: (provider: 'qqmusic' | 'netease') => void;
   downloadDir: string;
   onPickDownloadDir: () => void;
+  onClearCache?: () => void;
+  cacheClearedText?: string;
+  accountInfo?: {
+    qqLoggedIn: boolean;
+    qqNickname?: string;
+    qqIsVip?: boolean;
+    qqVipLabel?: string;
+    neteaseLoggedIn: boolean;
+    neteaseNickname?: string;
+    neteaseIsVip?: boolean;
+    neteaseVipLabel?: string;
+  };
   logs: string[];
   onCheckUpdate: () => void;
 }
@@ -116,6 +128,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onOpenWebLogin,
   downloadDir,
   onPickDownloadDir,
+  onClearCache,
+  cacheClearedText,
+  accountInfo,
   logs,
   onCheckUpdate,
 }) => {
@@ -158,7 +173,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <GlasmioListRow icon="musicNote" iconBg="#FF3B30" title="播放音质与 10 段均衡器" subtitle="Web Audio 实时 10 段 EQ、淡入淡出、默认音质" value={eqConfig.enabled ? 'EQ 已开启' : QUALITY_LABELS[defaultQuality]} showChevron onClick={() => onChangeSection('equalizer')} />
             <GlasmioListRow icon="sparkles" iconBg="#FF9500" title="逐字歌词与桌面悬浮词" subtitle="歌词偏移微调、字号缩放、鼠标穿透锁定" showChevron onClick={() => onChangeSection('lyrics')} />
             <GlasmioListRow icon="download" iconBg="#007AFF" title="下载目录与存储管理" showChevron onClick={() => onChangeSection('storage')} />
-            <GlasmioListRow icon="info" iconBg="#AF52DE" title="关于 Qore Music" value="v1.1.0" showChevron isLast onClick={() => onChangeSection('about')} />
+            <GlasmioListRow icon="info" iconBg="#AF52DE" title="关于 Qore Music" value="v1.2.0" showChevron isLast onClick={() => onChangeSection('about')} />
           </GlasmioGroupedList>
         </>
       )}
@@ -232,7 +247,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               icon="person"
               iconBg="#34C759"
               title="QQ 音乐桌面网页登录"
-              subtitle="弹出独立登录窗口，支持 QQ / 微信扫码自动提取 Cookie"
+              subtitle="弹出独立登录窗口，支持 QQ / 微信扫码自动提取 Cookie 与绿钻/超级会员权限"
+              value={
+                accountInfo?.qqLoggedIn
+                  ? `${accountInfo.qqNickname || '已登录'}${accountInfo.qqVipLabel ? ` · ${accountInfo.qqVipLabel}` : ''}`
+                  : '未登录'
+              }
               showChevron
               onClick={() => onOpenWebLogin('qqmusic')}
             />
@@ -240,7 +260,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               icon="person"
               iconBg="#FF3B30"
               title="网易云音乐桌面网页登录"
-              subtitle="支持 QQ / 微信 / 手机号 / 二维码登录，自动提取 MUSIC_U"
+              subtitle="支持 QQ / 微信 / 手机号 / 二维码登录，自动提取 MUSIC_U 与黑胶 VIP 权限"
+              value={
+                accountInfo?.neteaseLoggedIn
+                  ? `${accountInfo.neteaseNickname || '已登录'}${accountInfo.neteaseVipLabel ? ` · ${accountInfo.neteaseVipLabel}` : ''}`
+                  : '未登录'
+              }
               showChevron
               isLast
               onClick={() => onOpenWebLogin('netease')}
@@ -315,28 +340,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div style={{ padding: '16px 18px 20px' }}>
               {/* Presets */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '18px' }}>
-                {EQUALIZER_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    onClick={() =>
-                      onChangeEqConfig({
-                        ...eqConfig,
-                        enabled: preset.id !== 'flat',
-                        gains: [...preset.gains],
-                      })
-                    }
-                    style={{
-                      padding: '5px 12px',
-                      borderRadius: '999px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      background: 'var(--bg-surface-subtle)',
-                      color: 'var(--text-primary)',
-                    }}
-                  >
-                    {preset.name}
-                  </button>
-                ))}
+                {EQUALIZER_PRESETS.map((preset) => {
+                  const isActivePreset =
+                    preset.id === 'flat'
+                      ? !eqConfig.enabled && eqConfig.gains.every((g) => g === 0)
+                      : eqConfig.enabled &&
+                        preset.gains.every((g, idx) => Math.abs((eqConfig.gains[idx] ?? 0) - g) < 0.01);
+                  return (
+                    <button
+                      key={preset.id}
+                      onClick={() =>
+                        onChangeEqConfig({
+                          ...eqConfig,
+                          enabled: preset.id !== 'flat',
+                          gains: [...preset.gains],
+                        })
+                      }
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '999px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        background: isActivePreset ? 'var(--accent)' : 'var(--bg-surface-subtle)',
+                        color: isActivePreset ? '#FFFFFF' : 'var(--text-primary)',
+                      }}
+                    >
+                      {preset.name}
+                    </button>
+                  );
+                })}
               </div>
 
               {/* 10 Vertical Band Sliders */}
@@ -472,8 +504,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             icon="folder"
             iconBg="#FF9500"
             title="清理图片与光学贴图缓存"
-            subtitle="释放临时缓存空间（不影响已下载歌曲与账号）"
-            value="约 12.4 MB"
+            subtitle="释放临时缓存空间（不影响已下载歌曲与账号设置）"
+            value={cacheClearedText || '点击清理'}
+            showChevron
+            onClick={onClearCache}
             isLast
           />
         </GlasmioGroupedList>
@@ -523,7 +557,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div>
               <div style={{ fontSize: '24px', fontWeight: 800 }}>Qore Music Desktop</div>
               <div style={{ fontSize: '13.5px', color: 'var(--text-secondary)', marginTop: '3px' }}>
-                版本 v1.1.0 · 以 Qore Music Android 为唯一蓝本 1:1 重构
+                版本 v1.2.0 · 以 Qore Music Android 为唯一蓝本 1:1 重构
               </div>
             </div>
           </div>
@@ -533,7 +567,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               icon="sparkles"
               iconBg="#007AFF"
               title="检查更新"
-              value="v1.1.0"
+              value="v1.2.0"
               showChevron
               onClick={onCheckUpdate}
             />

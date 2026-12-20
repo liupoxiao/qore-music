@@ -38,6 +38,26 @@ export interface ParsedLyrics {
   hasWordTiming: boolean;
 }
 
+export function decodeLyricEntities(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/&#13;&#10;|&#10;|&#13;/g, '\n')
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const cp = parseInt(dec, 10);
+      return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&apos;/gi, "'")
+    .replace(/&quot;/gi, '"')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&');
+}
+
 function parseTimeTagToMs(tag: string): number {
   const m = /^(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?$/.exec(tag.trim());
   if (!m) return 0;
@@ -64,7 +84,7 @@ function parseTtmlClockToMs(val: string): number {
 /** Parse QQ Music QRC format without truncating literal parentheses inside lyrics. */
 export function parseQrc(raw: string): LyricLine[] {
   const lines: LyricLine[] = [];
-  const rawLines = raw.split(/\r?\n/);
+  const rawLines = decodeLyricEntities(raw).split(/\r?\n/);
 
   for (let idx = 0; idx < rawLines.length; idx++) {
     const line = rawLines[idx].trim();
@@ -103,7 +123,7 @@ export function parseQrc(raw: string): LyricLine[] {
 /** Parse NetEase YRC format: `[start,dur](wStart,wDur,0)word...` */
 export function parseYrc(raw: string): LyricLine[] {
   const lines: LyricLine[] = [];
-  const rawLines = raw.split(/\r?\n/);
+  const rawLines = decodeLyricEntities(raw).split(/\r?\n/);
   for (let idx = 0; idx < rawLines.length; idx++) {
     const line = rawLines[idx].trim();
     const header = /^\[(\d+),(\d+)\](.*)$/.exec(line);
@@ -220,10 +240,13 @@ export function parseTtml(raw: string): LyricLine[] {
 export function parseLrc(raw: string, translationRaw?: string, romanRaw?: string): LyricLine[] {
   const parseSingle = (src: string): Array<{ timeMs: number; text: string }> => {
     const out: Array<{ timeMs: number; text: string }> = [];
-    for (const line of src.split(/\r?\n/)) {
+    for (const line of decodeLyricEntities(src).split(/\r?\n/)) {
       const tags = [...line.matchAll(/\[(\d{1,2}:\d{2}(?:[.:]\d{1,3})?)\]/g)];
       if (tags.length === 0) continue;
-      const text = line.replace(/\[(\d{1,2}:\d{2}(?:[.:]\d{1,3})?)\]/g, '').trim();
+      const text = line
+        .replace(/\[(\d{1,2}:\d{2}(?:[.:]\d{1,3})?)\]/g, '')
+        .replace(/^\/\/$/, '')
+        .trim();
       if (!text) continue;
       for (const t of tags) {
         out.push({ timeMs: parseTimeTagToMs(t[1]), text });
@@ -275,15 +298,27 @@ export function parseLyricsAuto(input: {
   let lines: LyricLine[] = [];
 
   if (input.ttml && input.ttml.includes('<tt')) {
-    format = 'ttml';
-    lines = parseTtml(input.ttml);
-  } else if (input.yrc && /^\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(input.yrc)) {
-    format = 'yrc';
-    lines = parseYrc(input.yrc);
-  } else if (input.qrc && /^\[\d+,\d+\].*\(\d+,\d+\)/m.test(input.qrc)) {
-    format = 'qrc';
-    lines = parseQrc(input.qrc);
-  } else if (input.lrc) {
+    const ttmlLines = parseTtml(input.ttml);
+    if (ttmlLines.length > 0) {
+      format = 'ttml';
+      lines = ttmlLines;
+    }
+  }
+  if (lines.length === 0 && input.yrc && /\[\d+,\d+\]\(\d+,\d+,\d+\)/m.test(input.yrc)) {
+    const yrcLines = parseYrc(input.yrc);
+    if (yrcLines.length > 0) {
+      format = 'yrc';
+      lines = yrcLines;
+    }
+  }
+  if (lines.length === 0 && input.qrc && /\[\d+,\d+\].*\(\d+,\d+\)/m.test(decodeLyricEntities(input.qrc))) {
+    const qrcLines = parseQrc(input.qrc);
+    if (qrcLines.length > 0) {
+      format = 'qrc';
+      lines = qrcLines;
+    }
+  }
+  if (lines.length === 0 && input.lrc) {
     format = 'lrc';
     lines = parseLrc(input.lrc, input.tlyric, input.romalrc);
   }

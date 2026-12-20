@@ -24,7 +24,8 @@ export type SfIconName =
   | 'cloud'
   | 'clock'
   | 'folder'
-  | 'info';
+  | 'info'
+  | 'queueList';
 
 interface SfIconProps {
   name: SfIconName;
@@ -224,6 +225,14 @@ export const SfIcon: React.FC<SfIconProps> = ({
           <circle cx="12" cy="12" r="8.6" stroke={color} strokeWidth="1.85" />
           <path d="M12 11v5.2" stroke={color} strokeWidth="1.9" strokeLinecap="round" />
           <circle cx="12" cy="7.8" r="1.1" fill={color} />
+        </svg>
+      );
+    case 'queueList':
+      return (
+        <svg {...common}>
+          <path d="M4 6.5h11M4 12h11M4 17.5h7.5" stroke={color} strokeWidth="2" strokeLinecap="round" />
+          <path d="M17.5 14.2v5.3m0-5.3l3 1.4" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="16.4" cy="19.4" r="1.5" fill={color} />
         </svg>
       );
   }

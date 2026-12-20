@@ -8,17 +8,21 @@ import {
   nativeImage,
   nativeTheme,
   protocol,
+  session,
   shell,
   Tray,
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { Readable } from 'node:stream';
 import { MeisourceRuntime } from './sourceRuntime';
 import { NeteaseAdapter } from './neteaseAdapter';
 import { openDesktopWebLogin } from './authWindows';
 import { scanLocalDirectories } from './localLibrary';
 import { DownloadManager } from './downloadManager';
+import { PersistedUserSettings, SettingsStore } from './settingsStore';
+import { getAudioMimeType, queryQqVipProfile, resolvePlayableStream } from './streamResolver';
+import { decryptQqQrcHex } from './qrcDecrypt';
 import type { AudioQuality, Track } from '@core/types/media';
 
 let mainWindow: BrowserWindow | null = null;
@@ -27,6 +31,7 @@ let tray: Tray | null = null;
 let sourceRuntime: MeisourceRuntime;
 let neteaseAdapter: NeteaseAdapter;
 let downloadManager: DownloadManager;
+let settingsStore: SettingsStore;
 
 const diagnosticLogs: string[] = [];
 function logDiag(msg: string) {
@@ -36,14 +41,33 @@ function logDiag(msg: string) {
 }
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'qore-local', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
+  {
+    scheme: 'qore-local',
+    privileges: {
+      standard: true,
+      secure: true,
+      stream: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      bypassCSP: true,
+    },
+  },
 ]);
 
 function getResourcesDir(): string {
   return app.isPackaged ? path.join(process.resourcesPath) : path.join(__dirname, '..', 'resources');
 }
 
+function broadcastDesktopLyricsState() {
+  const locked = settingsStore?.getAll().desktopLyricsLocked ?? false;
+  const open = Boolean(lyricsWindow && !lyricsWindow.isDestroyed());
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('desktop-lyrics:state', { open, locked });
+  }
+}
+
 function createDesktopLyricsWindow(): BrowserWindow {
+  const locked = settingsStore?.getAll().desktopLyricsLocked ?? false;
   const win = new BrowserWindow({
     width: 680,
     height: 112,
@@ -56,6 +80,10 @@ function createDesktopLyricsWindow(): BrowserWindow {
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
 
+  if (locked) {
+    win.setIgnoreMouseEvents(true, { forward: true });
+  }
+
   const html = `<!DOCTYPE html><html><body style="margin:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:-apple-system,'PingFang SC','Microsoft YaHei UI',sans-serif;-webkit-app-region:drag;user-select:none;text-align:center;padding:8px 18px;">
     <div id="line" style="font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,0.85),0 0 22px rgba(255,59,48,0.45);line-height:1.25;">Qore Music 桌面悬浮歌词</div>
     <div id="trans" style="font-size:14px;font-weight:600;color:rgba(255,255,255,0.86);text-shadow:0 1px 6px rgba(0,0,0,0.85);margin-top:4px;"></div>
@@ -63,6 +91,7 @@ function createDesktopLyricsWindow(): BrowserWindow {
   win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
   win.on('closed', () => {
     lyricsWindow = null;
+    broadcastDesktopLyricsState();
   });
   return win;
 }
@@ -89,6 +118,7 @@ function createTray() {
               lyricsWindow.close();
             } else {
               lyricsWindow = createDesktopLyricsWindow();
+              broadcastDesktopLyricsState();
             }
           },
         },
@@ -102,6 +132,117 @@ function createTray() {
   }
 }
 
+function configureMediaStreamHeaders() {
+  const urlFilters = {
+    urls: [
+      '*://*.qq.com/*',
+      '*://*.gtimg.cn/*',
+      '*://*.gtimg.com/*',
+      '*://*.qpic.cn/*',
+      '*://*.163.com/*',
+      '*://*.126.net/*',
+    ],
+  };
+
+  session.defaultSession.webRequest.onBeforeSendHeaders(urlFilters, (details, callback) => {
+    const headers = { ...details.requestHeaders };
+    const lowerUrl = details.url.toLowerCase();
+    const rawOrigin = String(headers.Origin ?? headers.origin ?? '');
+    const isNullOrFileOrigin = !rawOrigin || rawOrigin === 'null' || rawOrigin.startsWith('file://');
+
+    if (
+      lowerUrl.includes('.qq.com') ||
+      lowerUrl.includes('.gtimg.') ||
+      lowerUrl.includes('.qpic.cn')
+    ) {
+      headers.Referer = 'https://y.qq.com/';
+      if (isNullOrFileOrigin) {
+        delete headers.origin;
+        headers.Origin = 'https://y.qq.com';
+      }
+    } else if (lowerUrl.includes('.163.com') || lowerUrl.includes('.126.net')) {
+      headers.Referer = 'https://music.163.com/';
+      if (isNullOrFileOrigin) {
+        delete headers.origin;
+        headers.Origin = 'https://music.163.com';
+      }
+    }
+    callback({ requestHeaders: headers });
+  });
+
+  session.defaultSession.webRequest.onHeadersReceived(urlFilters, (details, callback) => {
+    const responseHeaders: Record<string, string[]> = { ...(details.responseHeaders ?? {}) };
+    // Normalize CORS headers so HTMLAudioElement (crossOrigin="anonymous") + Web Audio 10-band EQ never taint or mute
+    for (const key of Object.keys(responseHeaders)) {
+      const lk = key.toLowerCase();
+      if (
+        lk === 'access-control-allow-origin' ||
+        lk === 'access-control-expose-headers' ||
+        lk === 'access-control-allow-methods' ||
+        lk === 'access-control-allow-headers'
+      ) {
+        delete responseHeaders[key];
+      }
+    }
+    responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+    responseHeaders['Access-Control-Allow-Methods'] = ['GET, HEAD, POST, OPTIONS'];
+    responseHeaders['Access-Control-Allow-Headers'] = ['*'];
+    responseHeaders['Access-Control-Expose-Headers'] = ['Content-Length, Content-Range, Accept-Ranges'];
+    callback({ responseHeaders });
+  });
+}
+
+function handleLocalAudioProtocol(req: Request): Response {
+  try {
+    const urlObj = new URL(req.url);
+    const rawFromUrl = req.url.replace(/^qore-local:\/\/file\//i, '').split('?')[0];
+    const decodedPath = decodeURIComponent(rawFromUrl || urlObj.pathname.replace(/^\//, ''));
+    if (!fs.existsSync(decodedPath)) {
+      return new Response('Not Found', { status: 404 });
+    }
+    const stat = fs.statSync(decodedPath);
+    const total = stat.size;
+    const mime = getAudioMimeType(decodedPath);
+    const rangeHeader = req.headers.get('range') || req.headers.get('Range');
+
+    if (rangeHeader) {
+      const m = /bytes=(\d*)-(\d*)/i.exec(rangeHeader);
+      if (m) {
+        const start = m[1] ? parseInt(m[1], 10) : 0;
+        const end = m[2] ? Math.min(total - 1, parseInt(m[2], 10)) : total - 1;
+        if (start >= 0 && start < total && start <= end) {
+          const chunkLen = end - start + 1;
+          const nodeStream = fs.createReadStream(decodedPath, { start, end });
+          return new Response(Readable.toWeb(nodeStream) as unknown as ReadableStream, {
+            status: 206,
+            headers: {
+              'Content-Type': mime,
+              'Content-Length': String(chunkLen),
+              'Content-Range': `bytes ${start}-${end}/${total}`,
+              'Accept-Ranges': 'bytes',
+              'Access-Control-Allow-Origin': '*',
+            },
+          });
+        }
+      }
+    }
+
+    const fullStream = fs.createReadStream(decodedPath);
+    return new Response(Readable.toWeb(fullStream) as unknown as ReadableStream, {
+      status: 200,
+      headers: {
+        'Content-Type': mime,
+        'Content-Length': String(total),
+        'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  } catch (err) {
+    logDiag(`qore-local stream error: ${String(err)}`);
+    return new Response('Internal Error', { status: 500 });
+  }
+}
+
 function createWindow(): BrowserWindow {
   const isMac = process.platform === 'darwin';
   const captureMode = process.env.QORE_CAPTURE_MODE === '1';
@@ -112,7 +253,7 @@ function createWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    backgroundColor: '#000000',
+    backgroundColor: settingsStore?.getAll().isDark ? '#000000' : '#f2f2f7',
     icon: path.join(getResourcesDir(), process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     frame: isMac,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
@@ -151,44 +292,34 @@ function createWindow(): BrowserWindow {
         await wait(700);
         const suite = process.env.QORE_CAPTURE_SUITE || 'final';
         if (suite === 'final') {
-          // 1. Home Light (resting capsule)
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setTheme('light'); window.__qoreDebug?.setPlayerOpen(false); window.__qoreDebug?.setTab('home'); window.__qoreDebug?.setForcedLens(null); window.__qoreDebug?.setScrollTop(160);`);
           await snap('final_home_light.png');
 
-          // 1b. Home Light + Lifted Convex Lens Droplet mid-drag between 发现 and 媒体库 (1:1 comparison with Android frame_1.9s / 3.1s!)
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setForcedLens({ index: 1.42, velocityX: 0.65 });`);
           await snap('final_home_light_lens.png');
 
-          // 2. Home Dark + Lifted Convex Lens
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setTheme('dark'); window.__qoreDebug?.setForcedLens({ index: 0.78, velocityX: 0.8 });`);
           await snap('final_home_dark_lens.png');
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setForcedLens(null);`);
 
-          // 3. Fullscreen Tablet Player — Centered mode
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setPlayerOpen(true, 'none');`);
           await snap('final_player_centered.png');
 
-          // 4. Fullscreen Tablet Player — Dual-column Word-by-Word Karaoke Lyrics
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setPlayerOpen(true, 'lyrics'); window.__qoreDebug?.setLyricDemoTime(18400);`);
           await snap('final_player_lyrics.png');
 
-          // 5. Fullscreen Tablet Player — Dual-column Embedded Frosted Queue
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setPlayerOpen(true, 'queue');`);
           await snap('final_player_queue.png');
 
-          // 6. Explore / Discover
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setPlayerOpen(false); window.__qoreDebug?.setTheme('light'); window.__qoreDebug?.setTab('find_music');`);
           await snap('final_explore.png');
 
-          // 7. Library
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setTab('library');`);
           await snap('final_library.png');
 
-          // 8. Settings + 10-Band EQ
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setTab('setting'); window.__qoreDebug?.setSettingsSection('equalizer');`);
           await snap('final_settings_eq.png');
 
-          // 9. About + Liquid Glass Update Dialog
           await win.webContents.executeJavaScript(`window.__qoreDebug?.setSettingsSection('about'); window.__qoreDebug?.setDialogOpen(true);`);
           await snap('final_about_update.png');
         }
@@ -219,7 +350,16 @@ function registerIpc() {
   ipcMain.handle('window:is-maximized', () => mainWindow?.isMaximized() ?? false);
   ipcMain.handle('system:dark-theme', () => nativeTheme.shouldUseDarkColors);
   ipcMain.handle('system:open-external', (_e, url: string) => shell.openExternal(url));
+  ipcMain.handle('system:clear-cache', async () => {
+    await session.defaultSession.clearCache().catch(() => {});
+    logDiag('Cleared session HTTP & image cache');
+    return true;
+  });
   ipcMain.handle('logs:list', () => [...diagnosticLogs]);
+
+  // Persistent user settings & local library state
+  ipcMain.handle('settings:get', () => settingsStore.getAll());
+  ipcMain.handle('settings:patch', (_e, patch: Partial<PersistedUserSettings>) => settingsStore.patch(patch));
 
   ipcMain.handle('dev:capture-page', async (_event, filePath: string) => {
     if (!mainWindow) return false;
@@ -228,6 +368,105 @@ function registerIpc() {
     fs.writeFileSync(filePath, image.toPNG());
     return true;
   });
+
+  // Unified audio stream resolver (.meisource + QQ VIP direct vkey + NetEase + cross-source fallback)
+  ipcMain.handle('media:resolve-stream', async (_e, track: Track, quality: AudioQuality) => {
+    return resolvePlayableStream(track, quality, sourceRuntime, neteaseAdapter, logDiag);
+  });
+
+  // Unified lyrics resolver (supports QQ .meisource text + 3DES QRC decryption, NetEase YRC/LRC, local sidecar .lrc/.ttml, and cross-source fallback)
+  ipcMain.handle('media:resolve-lyrics', async (_e, track: Track) => {
+    // 1. Local sidecar .ttml / .lrc file next to audio file
+    if (track.localPath) {
+      const ext = path.extname(track.localPath);
+      const base = track.localPath.slice(0, track.localPath.length - ext.length);
+      const ttmlPath = `${base}.ttml`;
+      const lrcPath = `${base}.lrc`;
+      if (fs.existsSync(ttmlPath)) {
+        return { ttml: fs.readFileSync(ttmlPath, 'utf8') };
+      }
+      if (fs.existsSync(lrcPath)) {
+        return { lrc: fs.readFileSync(lrcPath, 'utf8') };
+      }
+    }
+
+    const extractQqLyricPayload = (lyr: any) => {
+      if (!lyr || typeof lyr !== 'object') return null;
+      const ttml = typeof lyr.ttml === 'string' ? lyr.ttml : '';
+      const qrc =
+        typeof lyr.qrc === 'string' && lyr.qrc
+          ? lyr.qrc
+          : typeof lyr.encodedQrc === 'string' && lyr.encodedQrc
+            ? decryptQqQrcHex(lyr.encodedQrc) || ''
+            : '';
+      const lrc = String(lyr.lrc ?? lyr.lyric ?? lyr.text ?? '').trim();
+      const tlyric = String(lyr.translation ?? lyr.tlyric ?? '').trim();
+      const romalrc =
+        typeof lyr.romanization === 'string' && lyr.romanization
+          ? lyr.romanization
+          : typeof lyr.romalrc === 'string' && lyr.romalrc
+            ? lyr.romalrc
+            : typeof lyr.encodedRomanization === 'string' && lyr.encodedRomanization
+              ? decryptQqQrcHex(lyr.encodedRomanization) || ''
+              : '';
+      if (!ttml && !qrc && !lrc) return null;
+      return { ttml, qrc, lrc, tlyric, romalrc };
+    };
+
+    const keyword = `${track.title} ${track.artists.map((a) => a.name).join(' ')}`.trim();
+
+    if (track.providerId === 'netease') {
+      const lyr = await neteaseAdapter.getLyrics(track.id).catch(() => null);
+      if (lyr && (lyr.yrc?.trim() || lyr.lrc?.trim())) {
+        return lyr;
+      }
+      if (keyword) {
+        try {
+          const searchRes: any = await sourceRuntime.invoke('qqmusic', 'catalog.search', {
+            query: keyword,
+            type: 'track',
+            offset: 0,
+            limit: 5,
+          });
+          const first = searchRes?.items?.[0]?.track ?? searchRes?.items?.[0];
+          const mid = first?.trackId ?? first?.id;
+          if (mid) {
+            const qqLyr = await sourceRuntime.invoke('qqmusic', 'lyrics.get', { trackId: String(mid) });
+            const parsed = extractQqLyricPayload(qqLyr);
+            if (parsed) return parsed;
+          }
+        } catch {}
+      }
+      return null;
+    }
+
+    // Primary QQ Music or custom .meisource lyrics
+    if (track.providerId && track.providerId !== 'local') {
+      try {
+        const rawLyr: any = await sourceRuntime.invoke(track.providerId, 'lyrics.get', { trackId: track.id });
+        const parsed = extractQqLyricPayload(rawLyr);
+        if (parsed) return parsed;
+      } catch {}
+    }
+
+    // Cross-source lyric fallback via NetEase
+    if (keyword) {
+      try {
+        const cands = await neteaseAdapter.searchTracks(keyword, 5);
+        if (cands[0]) {
+          const neLyr = await neteaseAdapter.getLyrics(cands[0].id);
+          if (neLyr && (neLyr.yrc?.trim() || neLyr.lrc?.trim())) {
+            return neLyr;
+          }
+        }
+      } catch {}
+    }
+
+    return null;
+  });
+
+  // QQ Music VIP profile & membership detector
+  ipcMain.handle('qqmusic:vip-profile', () => queryQqVipProfile(sourceRuntime));
 
   // .meisource runtime
   ipcMain.handle('sources:list', () => sourceRuntime.listPlugins());
@@ -258,22 +497,29 @@ function registerIpc() {
     const result = await openDesktopWebLogin(provider, mainWindow);
     if (result.success) {
       if (provider === 'netease') {
-        neteaseAdapter.setCookie(result.cookie);
+        await neteaseAdapter.setCookieAndFetchProfile(result.cookie);
       } else {
         sourceRuntime.updateConfig('qqmusic', {
           cookie: result.cookie,
           ...(result.uin ? { uin: result.uin } : {}),
         });
+        await sourceRuntime
+          .invoke('qqmusic', 'feature.invoke', {
+            feature: 'login',
+            action: 'importCookie',
+            parameters: { cookie: result.cookie },
+          })
+          .catch(() => {});
       }
       logDiag(`Desktop web login succeeded for ${provider}`);
     }
     return result;
   });
 
-  // NetEase direct adapter
-  ipcMain.handle('netease:session', () => neteaseAdapter.getSession());
-  ipcMain.handle('netease:set-cookie', (_e, cookie: string) => {
-    neteaseAdapter.setCookie(cookie);
+  // NetEase direct adapter (search, toplists, playlists, user library, liked songs, albums, artists, cloud, stream)
+  ipcMain.handle('netease:session', () => neteaseAdapter.ensureSessionProfile());
+  ipcMain.handle('netease:set-cookie', async (_e, cookie: string) => {
+    await neteaseAdapter.setCookieAndFetchProfile(cookie);
     return true;
   });
   ipcMain.handle('netease:logout', () => {
@@ -283,9 +529,19 @@ function registerIpc() {
   ipcMain.handle('netease:search', (_e, keyword: string) => neteaseAdapter.searchTracks(keyword));
   ipcMain.handle('netease:toplists', () => neteaseAdapter.getToplists());
   ipcMain.handle('netease:playlist', (_e, id: string) => neteaseAdapter.getPlaylistDetail(id));
+  ipcMain.handle('netease:user-playlists', () => neteaseAdapter.getUserPlaylists());
+  ipcMain.handle('netease:liked-tracks', () => neteaseAdapter.getLikedTracks());
+  ipcMain.handle('netease:like-track', (_e, id: string, like: boolean) => neteaseAdapter.likeTrack(id, like));
+  ipcMain.handle('netease:saved-albums', () => neteaseAdapter.getSavedAlbums());
+  ipcMain.handle('netease:followed-artists', () => neteaseAdapter.getFollowedArtists());
+  ipcMain.handle('netease:album-detail', (_e, id: string) => neteaseAdapter.getAlbumDetail(id));
+  ipcMain.handle('netease:artist-detail', (_e, id: string) => neteaseAdapter.getArtistDetail(id));
+  ipcMain.handle('netease:cloud-tracks', () => neteaseAdapter.getCloudTracks());
   ipcMain.handle('netease:lyrics', (_e, id: string) => neteaseAdapter.getLyrics(id));
   ipcMain.handle('netease:comments', (_e, id: string) => neteaseAdapter.getComments(id));
-  ipcMain.handle('netease:play-url', (_e, id: string) => neteaseAdapter.resolvePlayUrl(id));
+  ipcMain.handle('netease:play-url', (_e, id: string, quality?: AudioQuality) =>
+    neteaseAdapter.resolvePlayUrl(id, quality),
+  );
 
   // Local music library
   ipcMain.handle('local:pick-folder', async () => {
@@ -319,23 +575,31 @@ function registerIpc() {
   });
 
   // Desktop floating lyrics
+  ipcMain.handle('desktop-lyrics:status', () => ({
+    open: Boolean(lyricsWindow && !lyricsWindow.isDestroyed()),
+    locked: settingsStore.getAll().desktopLyricsLocked,
+  }));
   ipcMain.handle('desktop-lyrics:toggle', (_e, open?: boolean) => {
     const shouldOpen = open ?? !lyricsWindow;
     if (shouldOpen && !lyricsWindow) {
       lyricsWindow = createDesktopLyricsWindow();
+      broadcastDesktopLyricsState();
       return true;
     }
     if (!shouldOpen && lyricsWindow) {
       lyricsWindow.close();
       lyricsWindow = null;
+      broadcastDesktopLyricsState();
       return false;
     }
     return Boolean(lyricsWindow);
   });
   ipcMain.handle('desktop-lyrics:set-lock', (_e, locked: boolean) => {
-    if (lyricsWindow) {
+    settingsStore.patch({ desktopLyricsLocked: locked });
+    if (lyricsWindow && !lyricsWindow.isDestroyed()) {
       lyricsWindow.setIgnoreMouseEvents(locked, { forward: true });
     }
+    broadcastDesktopLyricsState();
     return locked;
   });
   ipcMain.on('desktop-lyrics:update', (_e, payload: { line: string; translation?: string }) => {
@@ -349,17 +613,14 @@ function registerIpc() {
 }
 
 app.whenReady().then(() => {
-  // Stream local audio files safely
-  protocol.handle('qore-local', (req) => {
-    const encodedPath = req.url.replace(/^qore-local:\/\/file\//i, '');
-    const decodedPath = decodeURIComponent(encodedPath);
-    return fetch(pathToFileURL(decodedPath).toString());
-  });
+  configureMediaStreamHeaders();
+  protocol.handle('qore-local', handleLocalAudioProtocol);
 
+  settingsStore = new SettingsStore();
   sourceRuntime = new MeisourceRuntime(getResourcesDir());
   neteaseAdapter = new NeteaseAdapter();
   downloadManager = new DownloadManager();
-  logDiag(`Qore Music Desktop v1.1.0 initialized. Loaded ${sourceRuntime.listPlugins().length} .meisource plugin(s).`);
+  logDiag(`Qore Music Desktop v1.2.0 initialized. Loaded ${sourceRuntime.listPlugins().length} .meisource plugin(s).`);
 
   registerIpc();
   mainWindow = createWindow();

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AudioQuality, PlaylistSummary, Track } from '@core/types/media';
 import { DEMO_KARAOKE_TTML, SEED_PLAYLISTS, SEED_TRACKS } from '@renderer/data/seedCatalog';
 import { SfIcon } from '@renderer/components/glasmio/SfIcons';
+import { formatTrackArtists, mapMeisourcePlaylist, mapMeisourceTrack } from '@renderer/utils/mediaMap';
 
 interface GreetingCard {
   id: string;
@@ -98,27 +99,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
             if (Array.isArray(sec.items)) {
               for (const item of sec.items) {
                 if (item.type === 'track' && item.track) {
-                  const t = item.track;
-                  parsedTracks.push({
-                    id: String(t.trackId ?? t.id),
-                    providerId: 'qqmusic',
-                    title: t.title || '未知曲目',
-                    artists: (t.artists ?? []).map((a: any) => ({ id: String(a.artistId ?? ''), name: a.name ?? '' })),
-                    album: { id: String(t.album?.albumId ?? ''), title: t.album?.title ?? '' },
-                    durationMs: Number(t.durationMs ?? 0),
-                    coverUrl: t.artworkUrl ?? '',
-                    quality: 'sq_flac' as AudioQuality,
-                  });
+                  const mappedTrack = mapMeisourceTrack(item.track, 'qqmusic');
+                  if (mappedTrack) parsedTracks.push(mappedTrack);
                 } else if (item.type === 'playlist' && item.playlist) {
-                  const p = item.playlist;
-                  parsedPlaylists.push({
-                    id: String(p.playlistId ?? p.id),
-                    providerId: 'qqmusic',
-                    title: p.title || '推荐歌单',
-                    description: p.description || p.creatorName || '',
-                    coverUrl: p.artworkUrl ?? '',
-                    trackCount: Number(p.trackCount ?? 0),
-                  });
+                  const mappedPl = mapMeisourcePlaylist(item.playlist, 'qqmusic');
+                  if (mappedPl) parsedPlaylists.push(mappedPl);
                 }
               }
             }
@@ -370,7 +355,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {song.quality === 'hires' ? 'Hi-Res' : 'SQ'}
                   </span>
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {song.artists.map((a) => a.name).join(' / ')}
+                    {formatTrackArtists(song) || song.album.title || '未知歌手'}
                   </span>
                 </div>
               </div>

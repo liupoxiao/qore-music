@@ -56,6 +56,7 @@ export const GlasmioGroupedList: React.FC<GlasmioGroupedListProps> = ({
 export interface GlasmioListRowProps {
   icon?: SfIconName;
   iconBg?: string;
+  coverUrl?: string;
   title: string;
   subtitle?: string;
   value?: string;
@@ -68,6 +69,7 @@ export interface GlasmioListRowProps {
 export const GlasmioListRow: React.FC<GlasmioListRowProps> = ({
   icon,
   iconBg = 'var(--accent)',
+  coverUrl,
   title,
   subtitle,
   value,
@@ -83,27 +85,40 @@ export const GlasmioListRow: React.FC<GlasmioListRowProps> = ({
         display: 'flex',
         alignItems: 'center',
         gap: '13px',
-        padding: '12px 16px',
+        padding: '10px 16px',
         cursor: onClick ? 'pointer' : 'default',
         position: 'relative',
       }}
     >
-      {icon && (
+      {coverUrl ? (
         <div
           style={{
-            width: '30px',
-            height: '30px',
+            width: '40px',
+            height: '40px',
             borderRadius: '8px',
-            background: iconBg,
-            color: '#FFFFFF',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            background: `url("${coverUrl}") center/cover no-repeat`,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.14)',
             flexShrink: 0,
           }}
-        >
-          <SfIcon name={icon} size={17} color="#FFFFFF" />
-        </div>
+        />
+      ) : (
+        icon && (
+          <div
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '8px',
+              background: iconBg,
+              color: '#FFFFFF',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <SfIcon name={icon} size={17} color="#FFFFFF" />
+          </div>
+        )
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: '15px', fontWeight: 500, color: 'var(--text-primary)' }}>{title}</div>
@@ -125,7 +140,7 @@ export const GlasmioListRow: React.FC<GlasmioListRowProps> = ({
           aria-hidden="true"
           style={{
             position: 'absolute',
-            left: icon ? '59px' : '16px',
+            left: coverUrl ? '69px' : icon ? '63px' : '16px',
             right: 0,
             bottom: 0,
             height: '1px',

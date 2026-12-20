@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, Cookie } from 'electron';
 
 export interface WebLoginResult {
   success: boolean;
@@ -7,10 +7,37 @@ export interface WebLoginResult {
   uin?: string;
 }
 
+function domainPriority(domain: string | undefined, provider: 'qqmusic' | 'netease'): number {
+  const d = (domain ?? '').toLowerCase().replace(/^\./, '');
+  if (provider === 'qqmusic') {
+    if (d === 'y.qq.com' || d.endsWith('.y.qq.com')) return 3;
+    if (d === 'u.y.qq.com') return 3;
+    if (d === 'qq.com') return 2;
+    return 1;
+  }
+  if (d === 'music.163.com' || d.endsWith('.music.163.com')) return 3;
+  if (d === '163.com') return 2;
+  return 1;
+}
+
+function buildDeduplicatedCookieMap(cookies: Cookie[], provider: 'qqmusic' | 'netease'): Map<string, string> {
+  const best = new Map<string, { value: string; prio: number }>();
+  for (const c of cookies) {
+    const val = (c.value ?? '').trim();
+    if (!c.name || !val) continue;
+    const prio = domainPriority(c.domain, provider);
+    const existing = best.get(c.name);
+    if (!existing || prio >= existing.prio) {
+      best.set(c.name, { value: val, prio });
+    }
+  }
+  return new Map(Array.from(best.entries()).map(([k, v]) => [k, v.value]));
+}
+
 /**
  * Opens an isolated Electron desktop login window for QQ Music or NetEase Cloud Music
  * (supports QQ, WeChat, QR code, and phone/email web login) and automatically extracts
- * authenticated session cookies (`MUSIC_U` for NetEase; `qm_keyst`/`qqmusic_key`/`uin` for QQ Music).
+ * deduplicated, domain-prioritized authenticated session cookies.
  */
 export function openDesktopWebLogin(
   provider: 'qqmusic' | 'netease',
@@ -34,33 +61,57 @@ export function openDesktopWebLogin(
 
     const targetUrl = provider === 'qqmusic' ? 'https://y.qq.com/' : 'https://music.163.com/';
     let resolved = false;
+    let settling = false;
+
+    const collectProviderCookies = async () => {
+      const domainFilter = provider === 'qqmusic' ? 'qq.com' : '163.com';
+      const cookies = await loginWin.webContents.session.cookies.get({});
+      const relevant = cookies.filter((c) => (c.domain ?? '').toLowerCase().includes(domainFilter));
+      return buildDeduplicatedCookieMap(relevant, provider);
+    };
 
     const checkCookies = async () => {
-      if (resolved || loginWin.isDestroyed()) return;
+      if (resolved || settling || loginWin.isDestroyed()) return;
       try {
-        const domainFilter = provider === 'qqmusic' ? 'qq.com' : '163.com';
-        const cookies = await loginWin.webContents.session.cookies.get({});
-        const relevant = cookies.filter((c) => (c.domain ?? '').includes(domainFilter));
-        const map = new Map(relevant.map((c) => [c.name, c.value]));
+        const map = await collectProviderCookies();
 
         if (provider === 'netease' && map.get('MUSIC_U')) {
+          settling = true;
+          await new Promise((r) => setTimeout(r, 450));
+          if (resolved || loginWin.isDestroyed()) return;
+          const finalMap = await collectProviderCookies();
           resolved = true;
-          const cookieStr = relevant.map((c) => `${c.name}=${c.value}`).join('; ');
+          const cookieStr = Array.from(finalMap.entries())
+            .map(([k, v]) => `${k}=${v}`)
+            .join('; ');
           loginWin.close();
           resolve({ success: true, provider, cookie: cookieStr });
         } else if (
           provider === 'qqmusic' &&
           (map.get('qm_keyst') || map.get('qqmusic_key')) &&
-          (map.get('uin') || map.get('wxuin'))
+          (map.get('uin') || map.get('wxuin') || map.get('qqmusic_uin') || map.get('p_uin'))
         ) {
+          settling = true;
+          // Allow y.qq.com final callback cookies (login_type, qqmusic_key, wxuin) to settle
+          await new Promise((r) => setTimeout(r, 550));
+          if (resolved || loginWin.isDestroyed()) return;
+          const finalMap = await collectProviderCookies();
           resolved = true;
-          const cookieStr = relevant.map((c) => `${c.name}=${c.value}`).join('; ');
-          const rawUin = (map.get('uin') || map.get('wxuin') || '').replace(/^[oO]0*/, '');
+          const isWechat =
+            finalMap.get('login_type') === '2' ||
+            (finalMap.get('qm_keyst') || finalMap.get('qqmusic_key') || '').startsWith('W_X');
+          const rawUinCandidate = isWechat
+            ? finalMap.get('wxuin') || finalMap.get('qqmusic_uin') || finalMap.get('uin') || ''
+            : finalMap.get('qqmusic_uin') || finalMap.get('uin') || finalMap.get('p_uin') || finalMap.get('wxuin') || '';
+          const rawUin = rawUinCandidate.replace(/^[oO]0*/, '');
+          const cookieStr = Array.from(finalMap.entries())
+            .map(([k, v]) => `${k}=${v}`)
+            .join('; ');
           loginWin.close();
           resolve({ success: true, provider, cookie: cookieStr, uin: rawUin });
         }
       } catch {
-        // Ignore transient cookie errors during redirects
+        settling = false;
       }
     };
 

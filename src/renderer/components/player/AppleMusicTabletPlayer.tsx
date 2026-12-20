@@ -3,6 +3,7 @@ import { ParsedLyrics } from '@core/lyrics/parser';
 import { PlayMode, QUALITY_BADGE_SHORT, Track } from '@core/types/media';
 import { DynamicFrameRateMode } from '@core/types/theme';
 import { SfIcon } from '@renderer/components/glasmio/SfIcons';
+import { formatTrackArtists, formatTrackSubtitle } from '@renderer/utils/mediaMap';
 import { FluidBackground } from './FluidBackground';
 import { KaraokeLyricsView } from './KaraokeLyricsView';
 
@@ -252,7 +253,7 @@ export const AppleMusicTabletPlayer: React.FC<AppleMusicTabletPlayerProps> = ({
                   marginTop: '2px',
                 }}
               >
-                {track.artists.map((a) => a.name).join(' / ')} — {track.album.title}
+                {formatTrackSubtitle(track, ' — ')}
               </div>
             </div>
             <button
@@ -527,6 +528,11 @@ export const AppleMusicTabletPlayer: React.FC<AppleMusicTabletPlayerProps> = ({
               </div>
 
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {queue.length === 0 && (
+                  <div style={{ padding: '40px 16px', textAlign: 'center', color: 'rgba(255,255,255,0.62)', fontSize: '14px' }}>
+                    当前播放列表为空
+                  </div>
+                )}
                 {queue.map((item, idx) => {
                   const active = idx === currentIndex;
                   return (
@@ -580,7 +586,7 @@ export const AppleMusicTabletPlayer: React.FC<AppleMusicTabletPlayerProps> = ({
                             textOverflow: 'ellipsis',
                           }}
                         >
-                          {item.artists.map((a) => a.name).join(' / ')}
+                          {formatTrackArtists(item) || item.album.title || '未知歌手'}
                         </div>
                       </div>
                       <button
@@ -671,7 +677,7 @@ export const AppleMusicTabletPlayer: React.FC<AppleMusicTabletPlayerProps> = ({
         </button>
         <button
           onClick={() => onChangeDetailMode(detailMode === 'queue' ? 'none' : 'queue')}
-          title="待播队列"
+          title="播放列表"
           style={{
             height: '38px',
             padding: '0 14px',
@@ -680,9 +686,13 @@ export const AppleMusicTabletPlayer: React.FC<AppleMusicTabletPlayerProps> = ({
             color: detailMode === 'queue' ? '#111111' : '#FFFFFF',
             fontSize: '13.5px',
             fontWeight: 700,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
           }}
         >
-          队列
+          <SfIcon name="queueList" size={16} color={detailMode === 'queue' ? '#111111' : '#FFFFFF'} />
+          <span>播放列表 ({queue.length})</span>
         </button>
       </div>
     </div>

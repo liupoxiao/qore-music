@@ -1,8 +1,8 @@
 {
   "name": "qore-music-desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "Qore Music Contributors",
-  "description": "Qore Music Desktop — 1:1 Electron rebuild from Qore Music Android (v1.1.0)",
+  "description": "Qore Music Desktop — 1:1 Electron rebuild from Qore Music Android (v1.2.0)",
   "private": true,
   "main": "dist-electron/main.cjs",
   "scripts": {
