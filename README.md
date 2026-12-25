@@ -1,4 +1,4 @@
-# Qore Music Desktop (`v1.1.0`)
+# Qore Music Desktop (`v1.2.0`)
 
 采用 **Electron + React 19 + TypeScript** 从零 1:1 重构的桌面端音乐播放器（支持 **Windows** 与 **macOS**）。
 
