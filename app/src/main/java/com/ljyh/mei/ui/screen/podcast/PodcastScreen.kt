@@ -491,7 +491,6 @@ fun PodcastDetailScreen(
             try {
                 val songs = tracks.map { track ->
                     val resolution = viewModel.resolveDownload(track, quality)
-                    check(resolution.resource.cachePolicy != com.ljyh.mei.source.api.CachePolicy.NO_STORE)
                     com.ljyh.mei.playback.SongDownloadInfo(
                         songId = com.ljyh.mei.source.api.TrackRefCodec.storageKey(track.trackRef), url = resolution.resource.uri,
                         songTitle = track.title, songArtist = track.artists.map { it.name }, songAlbum = track.album.title,

@@ -7,6 +7,7 @@ import com.ljyh.mei.BuildConfig
 import com.ljyh.mei.constants.BetaUpdatesEnabledKey
 import com.ljyh.mei.source.update.SourcePluginUpdate
 import com.ljyh.mei.source.update.SourceUpdateManager
+import com.ljyh.mei.ui.screen.Screen
 import com.ljyh.mei.utils.VersionUpdateChecker
 import com.ljyh.mei.utils.VersionUpdateResult
 import com.ljyh.mei.utils.dataStore
@@ -70,4 +71,18 @@ internal suspend fun checkStartupUpdates(
             if (updates.isEmpty() || betaEnabled() != beta) null else StartupUpdate.Plugins(updates)
         }
     }
+}
+
+internal fun shouldDeferStartupUpdateAlert(
+    currentRoute: String?,
+    hasActivePlatformEffect: Boolean,
+    hasActiveWebEffect: Boolean,
+    hasActiveQrLoginDialog: Boolean,
+): Boolean {
+    if (hasActivePlatformEffect || hasActiveWebEffect || hasActiveQrLoginDialog) return true
+    val routePath = currentRoute?.substringBefore('?') ?: return false
+    return routePath == Screen.NeteaseLogin.route ||
+        routePath == Screen.NeteaseWebLogin.route ||
+        routePath == Screen.PcQrLogin.route ||
+        routePath == Screen.SourceMarket.route
 }

@@ -531,10 +531,7 @@ class PlayerViewModel @Inject constructor(
 
             try {
                 val resolution = mediaUriProvider.resolveDownloadSource(metadata.toSourceTrack(), quality.text)
-                if (resolution.resource.cachePolicy == CachePolicy.NO_STORE) {
-                    android.widget.Toast.makeText(context, "此音源不允许下载", android.widget.Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
+                if (resolution.actualAudioProviderId == ProviderIds.LOCAL) return@launch
                 val downloadPath = AppContext.instance.dataStore[DownloadPathKey]
                     ?: com.ljyh.mei.utils.DownloadManager.getDefaultDownloadPath()
                 val queued = com.ljyh.mei.utils.DownloadManager.enqueue(

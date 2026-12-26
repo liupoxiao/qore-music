@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +50,26 @@ import io.github.neoruaa.glasmio.core.LocalGlassColors
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+
+internal object SourceLoginModalTracker {
+    private val count = MutableStateFlow(0)
+    val activeCount: StateFlow<Int> = count.asStateFlow()
+
+    fun enter() {
+        count.update { it + 1 }
+    }
+
+    fun exit() {
+        count.update { (it - 1).coerceAtLeast(0) }
+    }
+}
 
 @Composable
 internal fun QQMusicQrLogin(request: SourcePlatformRequest) {
@@ -102,6 +120,10 @@ internal fun SourceLoginQrDialog(
     image: Bitmap?, description: String, caption: String,
     securePolicy: SecureFlagPolicy = SecureFlagPolicy.SecureOn, close: () -> Unit,
 ) {
+    DisposableEffect(Unit) {
+        SourceLoginModalTracker.enter()
+        onDispose { SourceLoginModalTracker.exit() }
+    }
     Dialog(
         onDismissRequest = close,
         properties = DialogProperties(

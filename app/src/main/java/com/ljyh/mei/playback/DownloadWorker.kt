@@ -226,7 +226,7 @@ class DownloadWorker(
                 resolver.resolveDownloadSource(Track(ref, task.songTitle,
                     task.songArtist.split('/').filter(String::isNotBlank).map { SourceArtist(it) },
                     SourceAlbum(task.songAlbum), durationMs = existingSong?.duration ?: 0, artworkUrl = task.songCover), task.quality.ifBlank { "exhigh" })
-                    .also { check(it.resource.cachePolicy != CachePolicy.NO_STORE) { "This source does not allow downloads" } }
+                    .also { check(it.actualAudioProviderId != ProviderIds.LOCAL) { "Local audio cannot be downloaded" } }
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (error: Exception) {
                 Timber.w("Download source unavailable (%s)", error.javaClass.simpleName)

@@ -86,7 +86,7 @@ class AutomaticCacheController @Inject constructor(
             Timber.w("Automatic cache could not resolve source")
             return
         }
-        if (resolution.resource.cachePolicy == CachePolicy.NO_STORE) return
+        if (resolution.actualAudioProviderId == ProviderIds.LOCAL) return
         val source = resolution.resource
         val artists = metadata.extras?.getStringArrayList("artist_list")
             ?.filter(String::isNotBlank)

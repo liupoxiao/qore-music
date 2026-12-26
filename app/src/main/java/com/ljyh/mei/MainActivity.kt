@@ -250,6 +250,8 @@ import com.ljyh.mei.ui.component.SourcePluginUpdateAlert
 import com.ljyh.mei.ui.component.VersionUpdateAlert
 import com.ljyh.mei.ui.screen.about.StartupUpdate
 import com.ljyh.mei.ui.screen.about.StartupUpdateViewModel
+import com.ljyh.mei.ui.screen.about.shouldDeferStartupUpdateAlert
+import com.ljyh.mei.ui.screen.source.SourceLoginModalTracker
 import com.ljyh.mei.ui.component.player.BottomSheetPlayer
 import com.ljyh.mei.ui.component.player.FloatingLyricsPipScreen
 import com.ljyh.mei.ui.component.player.LocalPlayerLyricsRequest
@@ -547,6 +549,9 @@ class MainActivity : ComponentActivity() {
             var clipboardLink by remember { mutableStateOf<OwnedSourceLink?>(null) }
             var clipboardInspected by rememberSaveable { mutableStateOf(false) }
             val startupUpdate by startupUpdates.pending.collectAsStateWithLifecycle()
+            val activePlatformEffect by sourceEffects.pending.collectAsStateWithLifecycle()
+            val activeWebEffect by sourceEffects.web.pending.collectAsStateWithLifecycle()
+            val activeQrLoginCount by SourceLoginModalTracker.activeCount.collectAsStateWithLifecycle()
 
             var isMeasured by remember { mutableStateOf(false) }
             DisposableEffect(Unit) {
@@ -1984,7 +1989,13 @@ class MainActivity : ComponentActivity() {
                                 ),
                             )
                         }
-                        if (!showCompatibilityNotice) {
+                        val deferStartupUpdateAlert = shouldDeferStartupUpdateAlert(
+                            currentRoute = currentRoute,
+                            hasActivePlatformEffect = activePlatformEffect != null,
+                            hasActiveWebEffect = activeWebEffect != null,
+                            hasActiveQrLoginDialog = activeQrLoginCount > 0,
+                        )
+                        if (!showCompatibilityNotice && !deferStartupUpdateAlert) {
                             VersionUpdateAlert(
                                 result = (startupUpdate as? StartupUpdate.App)?.release,
                                 onDismiss = startupUpdates::dismiss,

@@ -122,7 +122,9 @@ internal object BundledSourceProvisioner {
     private suspend fun provisionQqMusic(context: Context, root: File) {
         val marker = File(root, QQMUSIC_MARKER)
         val destination = File(root, QQMUSIC_ID)
-        if (marker.exists() || destination.exists()) return
+        val isUpgrade = marker.exists()
+        if (isUpgrade && !destination.isDirectory) return
+        if (!isUpgrade && destination.exists()) return
         val bytes = context.assets.open("music-sources/qq-music.meisource").use { it.readBytes() }
         val temporary = File(root, ".bundle-qq-${UUID.randomUUID()}").apply { mkdirs() }
         try {
@@ -142,14 +144,35 @@ internal object BundledSourceProvisioner {
             check(manifestFile.isFile && indexFile.isFile)
             val manifest = PluginManifest.parse(manifestFile.readText())
             check(manifest.id == QQMUSIC_ID && manifest.providerId == QQMUSIC_PROVIDER_ID)
-            check(temporary.renameTo(destination))
-            val qqInstanceId = "script:$QQMUSIC_ID:default"
-            com.ljyh.mei.source.core.SourcePreferences(context.dataStore).update { current ->
-                current.copy(
-                    preferredBrowseProvider = QQMUSIC_PROVIDER_ID,
-                    preferredSearchProvider = QQMUSIC_PROVIDER_ID,
-                    fallbackOrder = listOf(qqInstanceId) + current.fallbackOrder.filterNot { it == qqInstanceId },
-                )
+            if (isUpgrade) {
+                val installedVersion = runCatching {
+                    PluginManifest.parse(File(destination, "manifest.json").readText()).version
+                }.getOrNull() ?: return
+                if (!com.ljyh.mei.source.update.isNewer(manifest.version, installedVersion)) return
+                File(destination, "state.json").takeIf(File::isFile)?.copyTo(File(temporary, "state.json"))
+                File(destination, "artwork").takeIf(File::isDirectory)?.let {
+                    check(it.copyRecursively(File(temporary, "artwork")))
+                }
+                val backup = File(root, ".qqmusic-bundle-backup").apply { deleteRecursively() }
+                check(destination.renameTo(backup))
+                try {
+                    check(temporary.renameTo(destination))
+                } catch (error: Exception) {
+                    destination.deleteRecursively()
+                    check(backup.renameTo(destination))
+                    throw error
+                }
+                backup.deleteRecursively()
+            } else {
+                check(temporary.renameTo(destination))
+                val qqInstanceId = "script:$QQMUSIC_ID:default"
+                com.ljyh.mei.source.core.SourcePreferences(context.dataStore).update { current ->
+                    current.copy(
+                        preferredBrowseProvider = QQMUSIC_PROVIDER_ID,
+                        preferredSearchProvider = QQMUSIC_PROVIDER_ID,
+                        fallbackOrder = listOf(qqInstanceId) + current.fallbackOrder.filterNot { it == qqInstanceId },
+                    )
+                }
             }
             val tmpMarker = File(root, "$QQMUSIC_MARKER.tmp")
             tmpMarker.writeText("bundled:${manifest.version}")

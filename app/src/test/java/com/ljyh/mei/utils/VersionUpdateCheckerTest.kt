@@ -3,8 +3,10 @@ package com.ljyh.mei.utils
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import com.ljyh.mei.source.update.SourcePluginUpdate
+import com.ljyh.mei.ui.screen.Screen
 import com.ljyh.mei.ui.screen.about.StartupUpdate
 import com.ljyh.mei.ui.screen.about.checkStartupUpdates
+import com.ljyh.mei.ui.screen.about.shouldDeferStartupUpdateAlert
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -48,6 +50,20 @@ class VersionUpdateCheckerTest {
             assertEquals(listOf("app", "plugins"), requests)
             assertEquals(updates.takeIf { it.isNotEmpty() }?.let(StartupUpdate::Plugins), result)
         }
+    }
+
+    @Test
+    fun startupUpdateAlertIsDeferredDuringLoginAndModalEffects() {
+        assertFalse(shouldDeferStartupUpdateAlert(Screen.Home.route, false, false, false))
+        assertFalse(shouldDeferStartupUpdateAlert(Screen.SourceManagement.route, false, false, false))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.Home.route, true, false, false))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.Home.route, false, true, false))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.Home.route, false, false, true))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.NeteaseLogin.route, false, false, false))
+        assertTrue(shouldDeferStartupUpdateAlert("${Screen.NeteaseLogin.route}?providerId=netease", false, false, false))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.NeteaseWebLogin.route, false, false, false))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.PcQrLogin.route, false, false, false))
+        assertTrue(shouldDeferStartupUpdateAlert(Screen.SourceMarket.route, false, false, false))
     }
 
     @Test

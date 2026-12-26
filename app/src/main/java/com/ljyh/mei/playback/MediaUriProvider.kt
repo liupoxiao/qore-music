@@ -441,7 +441,7 @@ class MediaUriProvider @Inject constructor(
             val resource = capability.resolve(ref, quality.text)
             ensureOwner(owner, account)
             // Quality menus never infer a level from the requested preference.
-            if (resource.quality.isBlank() || forDownload && resource.cachePolicy == CachePolicy.NO_STORE) return null
+            if (resource.quality.isBlank()) return null
             val entry = resource.toCachedUrl(ref, owner, account, quality.text) ?: return null
             synchronized(qualityStateLock) {
                 if (availabilityStateVersion(forDownload) != stateVersion ||
