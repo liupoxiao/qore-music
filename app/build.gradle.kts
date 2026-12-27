@@ -105,7 +105,7 @@ android {
             .orElse("com.qoremusic.app")
             .get()
         minSdk = 31
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 3
         versionName = "1.2.0"
         buildConfigField("long", "BUILD_NUMBER", "${buildNumber}L")
@@ -136,11 +136,27 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = providers.gradleProperty("qore.storeFile").orNull
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = providers.gradleProperty("qore.storePassword").orNull
+                keyAlias = providers.gradleProperty("qore.keyAlias").orNull
+                keyPassword = providers.gradleProperty("qore.keyPassword").orNull
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (!providers.gradleProperty("qore.storeFile").orNull.isNullOrBlank()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
